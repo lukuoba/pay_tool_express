@@ -1,0 +1,9 @@
+node_modules
+dist
+/data/
+.env
+combined.log
+error.log
+
+# 微信支付证书 (不能提交)
+certs/

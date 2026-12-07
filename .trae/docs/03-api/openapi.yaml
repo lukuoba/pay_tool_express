@@ -1,0 +1,2274 @@
+openapi: 3.0.3
+info:
+  title: 门店活动与会员储值系统 - API
+  version: 1.0.0
+  description: |
+    门店/平台/C 端共用接口。统一响应 `{ code, message, data }`，金额单位为分，费率/折扣为万分比。
+    鉴权采用 Bearer JWT，写操作建议携带 `Idempotency-Key` 请求头实现幂等。
+    本文件根据 `src/routes` 实际注册路由生成，仅包含已实现的接口。
+servers:
+  - url: http://localhost:3000
+    description: 本地开发环境
+tags:
+  - name: 平台侧-认证
+  - name: 平台侧-账号管理
+  - name: 平台侧-门店
+  - name: 平台侧-轮播图
+  - name: 平台侧-C端用户
+  - name: 平台侧-日志
+  - name: 平台侧-公共
+  - name: 门店侧-认证
+  - name: 门店侧-门店
+  - name: 门店侧-项目
+  - name: 门店侧-次卡
+  - name: 门店侧-优惠券
+  - name: 门店侧-充值送
+  - name: 门店侧-现金充值
+  - name: 门店侧-储值
+  - name: 门店侧-会员卡
+  - name: C端-公共
+  - name: C端-用户
+  - name: C端-项目
+  - name: C端-次卡
+  - name: C端-优惠券
+  - name: C端-充值送
+  - name: C端-储值
+  - name: C端-会员卡
+
+security:
+  - BearerAuth: []
+
+paths:
+  # ==================== 平台侧 ====================
+  /admin/captcha:
+    get:
+      tags: [平台侧-认证]
+      summary: 获取图形验证码
+      operationId: adminGetCaptcha
+      security: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: Success
+                data:
+                  captchaId: cap_1730000000_abc123
+                  image: data:image/svg+xml;base64,PHN2Zy4uLg==
+
+  /admin/login:
+    post:
+      tags: [平台侧-认证]
+      summary: 平台账号登录
+      operationId: adminLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLoginRequest'
+      responses:
+        '200':
+          description: 成功，返回 token 与用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/logout:
+    post:
+      tags: [平台侧-认证]
+      summary: 登出
+      operationId: adminLogout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                logoutAll:
+                  type: boolean
+                  default: false
+                  description: 是否退出所有设备
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/change-password:
+    post:
+      tags: [平台侧-认证]
+      summary: 修改密码
+      operationId: adminChangePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/reset-password:
+    post:
+      tags: [平台侧-认证]
+      summary: 重置账号密码（仅超管）
+      operationId: adminResetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, newPassword]
+              properties:
+                userId:
+                  type: integer
+                  format: int64
+                newPassword:
+                  type: string
+                  description: 新密码，长度 8-20，含字母和数字
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/users:
+    get:
+      tags: [平台侧-账号管理]
+      summary: 平台账号列表（仅超管）
+      operationId: adminUserList
+      description: 返回超级管理员与代理商账号，手机号脱敏；代理商附带名下门店数
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 20, maximum: 100 }
+        - name: keyword
+          in: query
+          description: 匹配 user_no / real_name / phone
+          schema: { type: string }
+        - name: userType
+          in: query
+          description: 1=管理员 2=代理商
+          schema: { type: integer, enum: [1, 2] }
+        - name: status
+          in: query
+          description: 1=正常 2=禁用
+          schema: { type: integer, enum: [1, 2] }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: Success
+                data:
+                  list:
+                    - id: 2
+                      userNo: U0002
+                      realName: 张销售
+                      phone: 138****1111
+                      userType: 2
+                      userTypeName: AGENT
+                      status: 1
+                      statusName: 正常
+                      mustChangePwd: 1
+                      provinceCode: '110000'
+                      cityCode: '110100'
+                      districtCode: '110105'
+                      storeCount: 5
+                      lastLoginAt: '2026-11-04 18:00:00'
+                      createdAt: '2026-03-15 10:00:00'
+                  total: 2
+                  page: 1
+                  pageSize: 20
+    post:
+      tags: [平台侧-账号管理]
+      summary: 新增平台账号（仅超管）
+      description: 一个接口同时支持新增管理员与代理商，通过 userType 区分；管理员与代理商均须绑定省市区（不含详细地址），省市区编码需满足 省 level=1 / 市 parent=省 / 区县 parent=市；手机号需在 sys_user 与 merchant_admin 中全局唯一；password 不传时默认取手机号并在响应返回 defaultPassword；原 POST /admin/agents 已下线并合并到本接口
+      operationId: adminUserCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, userType, provinceCode, cityCode, districtCode]
+              properties:
+                phone: { type: string, description: 手机号(11位) }
+                password: { type: string, description: 初始密码, 6-18 位; 不传时默认取手机号 }
+                realName: { type: string, description: 真实姓名, 最长 64 字符 }
+                userType: { type: integer, enum: [1, 2], description: 1=管理员(超级管理员) 2=代理商 }
+                status: { type: integer, enum: [1, 2], description: 1=正常 2=禁用, 默认 1, 支持创建即禁用 }
+                provinceCode: { type: string, description: 省编码 GB/T 2260, 必填 }
+                cityCode: { type: string, description: 市编码 GB/T 2260, 须归属 provinceCode, 必填 }
+                districtCode: { type: string, description: 区/县编码 GB/T 2260, 须归属 cityCode, 必填 }
+            example:
+              phone: '13800001111'
+              realName: 张销售
+              userType: 2
+              provinceCode: '110000'
+              cityCode: '110100'
+              districtCode: '110101'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: 账号创建成功
+                data:
+                  id: 2
+                  userNo: U0002
+                  realName: 张销售
+                  phone: 138****1111
+                  userType: 2
+                  userTypeName: AGENT
+                  status: 1
+                  mustChangePwd: 1
+                  provinceCode: '110000'
+                  cityCode: '110100'
+                  districtCode: '110101'
+                  defaultPassword: '13800001111'
+
+  /admin/users/{userId}:
+    get:
+      tags: [平台侧-账号管理]
+      summary: 平台账号详情（仅超管）
+      operationId: adminUserDetail
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      tags: [平台侧-账号管理]
+      summary: 修改平台账号基本信息（仅超管）
+      operationId: adminUserUpdate
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                realName: { type: string, description: 真实姓名, 最长 64 字符 }
+                phone: { type: string, description: 手机号, 需格式合法且未被占用 }
+                provinceCode: { type: string, description: 省编码 GB/T 2260, 与 cityCode、districtCode 必须同时传入 }
+                cityCode: { type: string, description: 市编码 GB/T 2260, 须归属 provinceCode }
+                districtCode: { type: string, description: 区/县编码 GB/T 2260, 须归属 cityCode }
+              description: realName / phone / 省市区 至少传一类；省市区三者必须同时传
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/users/{userId}/toggle-status:
+    post:
+      tags: [平台侧-账号管理]
+      summary: 启用/禁用平台账号（仅超管）
+      description: 禁止禁用当前登录账号；至少保留一个启用状态的超管；禁用代理商时其名下门店归属转给操作人，拓展关系置失效
+      operationId: adminUserToggleStatus
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: integer, enum: [1, 2], description: 1=启用 2=禁用 }
+            example:
+              status: 2
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/users/{userId}/reset-password:
+    post:
+      tags: [平台侧-账号管理]
+      summary: 重置平台账号密码（仅超管）
+      operationId: adminUserResetPassword
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPassword]
+              properties:
+                newPassword: { type: string, description: 新密码, 6-18 位 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/merchant/open-store:
+    post:
+      tags: [平台侧-门店]
+      summary: 代理商/超管开店（创建门店+门店+门店老板）
+      operationId: adminOpenStore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenStoreRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/merchant/list:
+    get:
+      tags: [平台侧-门店]
+      summary: 门店列表
+      operationId: adminMerchantList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: keyword
+          in: query
+          description: 关键字, 匹配门店名/门店编号/联系电话/门店名称/门店管理员手机号
+          schema: { type: string }
+        - name: status
+          in: query
+          description: 1正常 2冻结 3注销
+          schema: { type: integer, enum: [1, 2, 3] }
+        - name: ownerType
+          in: query
+          description: 归属者类型 1超管 2代理商
+          schema: { type: integer, enum: [1, 2] }
+        - name: ownerId
+          in: query
+          description: 归属者ID (sys_user.id)
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/carousel:
+    get:
+      tags: [平台侧-轮播图]
+      summary: 轮播图列表
+      description: 需登录态校验 Token；超级管理员（SUPER_ADMIN）与代理商/运营商（SALESPERSON）均可调用；门店管理员无权限（403）
+      operationId: adminCarouselList
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    post:
+      tags: [平台侧-轮播图]
+      summary: 创建轮播图
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
+      operationId: adminCarouselCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarouselRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/carousel/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [平台侧-轮播图]
+      summary: 更新轮播图
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
+      operationId: adminCarouselUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarouselRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [平台侧-轮播图]
+      summary: 删除轮播图
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
+      operationId: adminCarouselDelete
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/user:
+    get:
+      tags: [平台侧-C端用户]
+      summary: C 端用户列表
+      operationId: adminUserList
+      parameters:
+        - $ref: '#/components/parameters/Current'
+        - $ref: '#/components/parameters/PageSize'
+        - name: nickname
+          in: query
+          schema: { type: string }
+          description: 昵称模糊搜索
+        - name: phone
+          in: query
+          schema: { type: string }
+          description: 手机号搜索
+        - name: status
+          in: query
+          schema: { type: integer }
+          description: 状态 1=正常 0=禁用
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/user/{id}/status:
+    put:
+      tags: [平台侧-C端用户]
+      summary: 切换 C 端用户启用/禁用状态
+      operationId: adminUserToggleStatus
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/logs:
+    get:
+      tags: [平台侧-日志]
+      summary: 操作日志列表
+      operationId: adminLogList
+      parameters:
+        - $ref: '#/components/parameters/Current'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [平台侧-日志]
+      summary: 批量删除日志
+      operationId: adminLogDelete
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/common/oss-config:
+    get:
+      tags: [平台侧-公共]
+      summary: 获取 OSS 公共配置
+      operationId: adminOssConfig
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/common/presigned-url:
+    get:
+      tags: [平台侧-公共]
+      summary: 生成 OSS 预签名上传 URL
+      operationId: adminPresignedUrl
+      parameters:
+        - name: filename
+          in: query
+          required: true
+          schema: { type: string }
+        - name: contentType
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功，返回 uploadUrl / fileUrl / key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ==================== 门店侧 ====================
+  /merchant/auth/login:
+    post:
+      tags: [门店侧-认证]
+      summary: 门店管理员登录
+      operationId: merchantLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone:
+                  type: string
+                  description: 手机号
+                password:
+                  type: string
+                  description: 密码
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/auth/logout:
+    post:
+      tags: [门店侧-认证]
+      summary: 门店管理员登出
+      operationId: merchantLogout
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/store/{storeId}:
+    put:
+      tags: [门店侧-门店]
+      summary: 编辑门店信息
+      description: 门店老板/门店员工可编辑本门店任意门店; 门店管理员仅可编辑本门店 (JWT storeId 强校验)
+      operationId: merchantStoreUpdate
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeName: { type: string, description: '门店名称, 同门店下唯一' }
+                provinceCode: { type: string, description: '省编码(GB/T 2260), 与市/区县需同时传' }
+                cityCode: { type: string, description: '市编码(GB/T 2260)' }
+                districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
+                address: { type: string, description: '传 null 或空串清空' }
+                landline: { type: string, description: '门店固定电话, 传 null 或空串清空' }
+                storePhoto: { type: string, description: '门店照片 URL, 传 null 或空串清空' }
+                frontPhoto: { type: string, description: '前台照片 URL, 传 null 或空串清空' }
+                environmentPhoto: { type: string, description: '店内环境照片 URL, 传 null 或空串清空' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/merchant/{storeId}:
+    put:
+      tags: [平台侧-门店]
+      summary: 超级管理员编辑门店信息
+      description: 仅 SUPER_ADMIN 可调用; 门店已注销(status=3)时拒绝修改
+      operationId: adminMerchantUpdate
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeName: { type: string, description: '门店名称, 1-128 字' }
+                contactName: { type: string, description: '联系人姓名' }
+                contactPhone: { type: string, description: '联系人手机号, 严格格式校验' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/store/{storeId}:
+    put:
+      tags: [平台侧-门店]
+      summary: 超级管理员编辑门店信息
+      description: 仅 SUPER_ADMIN 可调用, 可编辑任意门店
+      operationId: adminStoreUpdate
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeName: { type: string, description: '门店名称, 同门店下唯一' }
+                provinceCode: { type: string, description: '省编码(GB/T 2260), 与市/区县需同时传' }
+                cityCode: { type: string, description: '市编码(GB/T 2260)' }
+                districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
+                address: { type: string }
+                landline: { type: string, description: '门店固定电话' }
+                storePhoto: { type: string, description: '门店照片 URL' }
+                frontPhoto: { type: string, description: '前台照片 URL' }
+                environmentPhoto: { type: string, description: '店内环境照片 URL' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- 门店侧-项目 ----
+  /merchant/product:
+    post:
+      tags: [门店侧-项目]
+      summary: 创建项目
+      operationId: merchantProductCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/product/list:
+    get:
+      tags: [门店侧-项目]
+      summary: 项目列表
+      operationId: merchantProductList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: productType
+          in: query
+          schema: { type: integer, description: '1=单次服务 2=次卡' }
+        - name: status
+          in: query
+          schema: { type: integer, description: '1=上架 2=下架 3=删除' }
+        - name: scopeType
+          in: query
+          schema: { type: integer, enum: [2, 3], description: '2=仅本门店 3=指定门店' }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/product/{productId}:
+    parameters:
+      - $ref: '#/components/parameters/ProductIdPath'
+    get:
+      tags: [门店侧-项目]
+      summary: 项目详情
+      operationId: merchantProductDetail
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      tags: [门店侧-项目]
+      summary: 编辑项目
+      operationId: merchantProductUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [门店侧-项目]
+      summary: 删除项目（软删除）
+      operationId: merchantProductDelete
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/product/{productId}/toggle-status:
+    post:
+      tags: [门店侧-项目]
+      summary: 项目上/下架
+      operationId: merchantProductToggleStatus
+      parameters:
+        - $ref: '#/components/parameters/ProductIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleStatusRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/product/{productId}/stat:
+    get:
+      tags: [门店侧-项目]
+      summary: 项目使用统计
+      operationId: merchantProductStat
+      parameters:
+        - $ref: '#/components/parameters/ProductIdPath'
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+        - name: storeId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- 门店侧-次卡 ----
+  /merchant/times-card/list:
+    get:
+      tags: [门店侧-次卡]
+      summary: 本店次卡列表
+      operationId: merchantTimesCardList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { type: integer }
+        - name: keyword
+          in: query
+          schema: { type: string, description: 用户手机号 }
+        - name: productId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/times-card/verify:
+    post:
+      tags: [门店侧-次卡]
+      summary: 核销次卡（扫码/输入核销码）
+      operationId: merchantTimesCardVerify
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimesCardVerifyRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/times-card/{cardId}/verify-code:
+    post:
+      tags: [门店侧-次卡]
+      summary: 商家生成核销凭证
+      operationId: merchantTimesCardVerifyCode
+      parameters:
+        - $ref: '#/components/parameters/CardIdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeId:
+                  type: integer
+                  format: int64
+                  description: 核销门店，门店管理员忽略此参
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/times-card/{cardId}/offline-refund:
+    post:
+      tags: [门店侧-次卡]
+      summary: 次卡线下退款登记（仅登记，不触碰资金）
+      operationId: merchantTimesCardOfflineRefund
+      parameters:
+        - $ref: '#/components/parameters/CardIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfflineRefundRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- 门店侧-优惠券 ----
+  /merchant/coupon:
+    post:
+      tags: [门店侧-优惠券]
+      summary: 创建优惠券
+      operationId: merchantCouponCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CouponRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/list:
+    get:
+      tags: [门店侧-优惠券]
+      summary: 优惠券列表
+      operationId: merchantCouponList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: couponType
+          in: query
+          schema: { type: integer }
+        - name: status
+          in: query
+          schema: { type: integer }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/member-coupon/list:
+    get:
+      tags: [门店侧-优惠券]
+      summary: 用户券列表
+      operationId: merchantMemberCouponList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { type: integer }
+        - name: couponId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: keyword
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/verify:
+    post:
+      tags: [门店侧-优惠券]
+      summary: 核销优惠券
+      operationId: merchantCouponVerify
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CouponVerifyRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/{couponId}:
+    parameters:
+      - $ref: '#/components/parameters/CouponIdPath'
+    get:
+      tags: [门店侧-优惠券]
+      summary: 优惠券详情
+      operationId: merchantCouponDetail
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      tags: [门店侧-优惠券]
+      summary: 编辑优惠券
+      operationId: merchantCouponUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CouponRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [门店侧-优惠券]
+      summary: 删除优惠券
+      operationId: merchantCouponDelete
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/{couponId}/toggle-status:
+    post:
+      tags: [门店侧-优惠券]
+      summary: 启用/停用优惠券
+      operationId: merchantCouponToggleStatus
+      parameters:
+        - $ref: '#/components/parameters/CouponIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleStatusRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/{couponId}/stat:
+    get:
+      tags: [门店侧-优惠券]
+      summary: 优惠券统计
+      operationId: merchantCouponStat
+      parameters:
+        - $ref: '#/components/parameters/CouponIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/{couponId}/grant:
+    post:
+      tags: [门店侧-优惠券]
+      summary: 后台发放优惠券
+      operationId: merchantCouponGrant
+      parameters:
+        - $ref: '#/components/parameters/CouponIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  items: { type: integer, format: int64 }
+                  description: 用户 ID 列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/coupon/{couponId}/void:
+    post:
+      tags: [门店侧-优惠券]
+      summary: 批量作废未使用的券
+      operationId: merchantCouponVoid
+      parameters:
+        - $ref: '#/components/parameters/CouponIdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-activity:
+    post:
+      tags: [门店侧-充值送]
+      summary: 创建并发布充值送活动（多档位，赠券/赠次卡非必填）
+      operationId: merchantRechargeActivityCreate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RechargeActivityRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-activity/list:
+    get:
+      tags: [门店侧-充值送]
+      summary: 充值送活动列表
+      operationId: merchantRechargeActivityList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { type: integer, description: '1启用 2停用 3已删除' }
+        - name: keyword
+          in: query
+          schema: { type: string, description: 活动名称/编号模糊搜索 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-activity/{activityId}:
+    get:
+      tags: [门店侧-充值送]
+      summary: 充值送活动详情
+      operationId: merchantRechargeActivityDetail
+      parameters:
+        - $ref: '#/components/parameters/RechargeActivityIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      tags: [门店侧-充值送]
+      summary: 编辑充值送活动（档位与赠品整组替换）
+      operationId: merchantRechargeActivityUpdate
+      parameters:
+        - $ref: '#/components/parameters/RechargeActivityIdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RechargeActivityRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [门店侧-充值送]
+      summary: 删除充值送活动（软删除）
+      operationId: merchantRechargeActivityRemove
+      parameters:
+        - $ref: '#/components/parameters/RechargeActivityIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-activity/{activityId}/toggle-status:
+    post:
+      tags: [门店侧-充值送]
+      summary: 启用/停用充值送活动
+      operationId: merchantRechargeActivityToggleStatus
+      parameters:
+        - $ref: '#/components/parameters/RechargeActivityIdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleStatusRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ==================== 现金充值 / 储值 / 会员卡 ====================
+  /merchant/times-card/sell:
+    post:
+      tags: [门店侧-次卡]
+      summary: 门店现金售卡（无支付，录单发卡）
+      operationId: merchantTimesCardSell
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, storeId, productId, payAmount]
+              properties:
+                userId: { type: integer, format: int64, description: 会员ID }
+                storeId: { type: integer, format: int64, description: 收款门店ID }
+                productId: { type: integer, format: int64, description: 次卡项目ID }
+                quantity: { type: integer, description: 购买张数, 默认1 }
+                payAmount: { type: integer, format: int64, description: 实收现金(分) }
+                remark: { type: string, description: 备注 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-record:
+    post:
+      tags: [门店侧-现金充值]
+      summary: 现金充值录单
+      operationId: merchantRechargeRecordCreate
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, storeId, cashAmount]
+              properties:
+                userId: { type: integer, format: int64, description: 会员ID }
+                storeId: { type: integer, format: int64, description: 收款门店ID }
+                cashAmount: { type: integer, format: int64, description: '实收现金(分), 必须大于0' }
+                activityId: { type: integer, format: int64, description: 活动ID, 0=无活动 }
+                tierId: { type: integer, format: int64, description: 活动档位ID }
+                remark: { type: string, description: 备注 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-record/list:
+    get:
+      tags: [门店侧-现金充值]
+      summary: 现金充值记录列表
+      operationId: merchantRechargeRecordList
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: storeId
+          in: query
+          schema: { type: integer, format: int64, description: 门店ID }
+        - name: userId
+          in: query
+          schema: { type: integer, format: int64, description: 会员ID }
+        - name: status
+          in: query
+          schema: { type: integer, description: '1已确认 2已撤销' }
+        - name: startDate
+          in: query
+          schema: { type: string, description: 开始日期 }
+        - name: endDate
+          in: query
+          schema: { type: string, description: 结束日期 }
+        - name: recordNo
+          in: query
+          schema: { type: string, description: 充值记录号 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-record/{recordId}:
+    get:
+      tags: [门店侧-现金充值]
+      summary: 现金充值记录详情
+      operationId: merchantRechargeRecordDetail
+      parameters:
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-record/{recordId}/revoke:
+    post:
+      tags: [门店侧-现金充值]
+      summary: 撤销现金充值（仅回滚剩余权益）
+      operationId: merchantRechargeRecordRevoke
+      parameters:
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, description: 撤销原因 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/member/{userId}/balance:
+    get:
+      tags: [门店侧-储值]
+      summary: 查询会员储值余额
+      operationId: merchantMemberBalance
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/member/{userId}/flow/list:
+    get:
+      tags: [门店侧-储值]
+      summary: 会员余额流水
+      operationId: merchantMemberFlowList
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: flowType
+          in: query
+          schema: { type: integer, description: '1~7' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/member/{userId}/adjust:
+    post:
+      tags: [门店侧-储值]
+      summary: 管理员调账
+      operationId: merchantMemberAdjust
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeId, adjustType, amount, reason]
+              properties:
+                storeId: { type: integer, format: int64 }
+                adjustType: { type: integer, description: '4调账增加 5调账扣减' }
+                amount: { type: integer, format: int64, description: '金额(分), 必须大于0' }
+                reason: { type: string, description: 调账原因 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/member-card:
+    get:
+      tags: [门店侧-会员卡]
+      summary: 查询门店会员卡
+      operationId: merchantMemberCardGet
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    post:
+      tags: [门店侧-会员卡]
+      summary: 创建门店会员卡（每门店唯一）
+      operationId: merchantMemberCardCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCardRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      tags: [门店侧-会员卡]
+      summary: 编辑门店会员卡
+      operationId: merchantMemberCardUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberCardRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/store/{storeId}/member-card:
+    get:
+      tags: [C端-会员卡]
+      summary: 按门店查询门店会员卡
+      operationId: appStoreMemberCard
+      security: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/member/balance:
+    get:
+      tags: [C端-储值]
+      summary: 我的储值余额
+      operationId: appMemberBalance
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/member/flow:
+    get:
+      tags: [C端-储值]
+      summary: 我的余额流水
+      operationId: appMemberFlow
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ==================== C 端 ====================
+  /app/carousel:
+    get:
+      tags: [C端-公共]
+      summary: C 端轮播图列表
+      operationId: appCarouselList
+      security: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/wxLogin:
+    post:
+      tags: [C端-公共]
+      summary: 微信登录（旧路径，已接入 app_user 体系）
+      description: 与 /app/auth/wx-login 等价，返回 app_user 的 token；新项目建议使用 /app/auth/wx-login
+      operationId: appWxLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  description: 微信 wx.login 返回的 code
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/region/tree:
+    get:
+      tags: [C端-公共]
+      summary: 省市区三级树
+      operationId: appRegionTree
+      security: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/userInfo:
+    get:
+      tags: [C端-用户]
+      summary: 获取当前用户信息（app_user 体系）
+      description: 返回 app_user 用户信息；需携带 /app/auth/* 登录返回的 token
+      operationId: appUserInfo
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/auth/wx-login:
+    post:
+      tags: [C端-用户]
+      summary: 微信授权登录
+      operationId: appAuthWxLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/level/list:
+    get:
+      tags: [C端-用户]
+      summary: 会员等级列表
+      operationId: appLevelList
+      security: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/captcha:
+    get:
+      tags: [C端-用户]
+      summary: 获取图形验证码（注册时使用）
+      description: 返回 captchaId 与 SVG 图片，答案存 Redis，5 分钟有效，一次性使用，不区分大小写
+      operationId: appGetCaptcha
+      security: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: 验证码获取成功
+                data:
+                  captchaId: 9f1c2a3e-1234-4abc-9def-abcdef123456
+                  img: '<svg xmlns="http://www.w3.org/2000/svg">...</svg>'
+
+  /app/auth/register:
+    post:
+      tags: [C端-用户]
+      summary: 注册（手机号 + 图形验证码）
+      description: 游客绑定手机号；若手机号已被其他已注册账号占用，则合并当前游客数据并返回目标账号的新 token，前端需替换本地 token
+      operationId: appRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, captchaId, captchaCode]
+              properties:
+                phone: { type: string, description: '手机号，严格校验 ^1[3-9]\d{9}$' }
+                captchaId: { type: string, description: /app/captcha 返回的验证码 ID }
+                captchaCode: { type: string, description: 用户输入的图形验证码，不区分大小写 }
+                nickname: { type: string, description: 昵称，选填 }
+                avatar: { type: string, description: 头像URL，选填 }
+                gender: { type: integer, enum: [0, 1, 2], description: 性别，选填，0未知 1男 2女，兼容字符串 }
+                birthday: { type: string, format: date, description: 生日，选填，YYYY-MM-DD }
+      responses:
+        '200':
+          description: 成功，返回 token 与用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/auth/alipay-login:
+    post:
+      tags: [C端-用户]
+      summary: 支付宝授权登录
+      description: 支付宝小程序 my.getAuthCode 获取的 code 换取 open_id；不存在则自动创建游客
+      operationId: appAuthAlipayLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: 支付宝授权码 }
+      responses:
+        '200':
+          description: 成功，返回 token 与用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/user/level:
+    get:
+      tags: [C端-用户]
+      summary: 我的等级权益
+      operationId: appMyLevel
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- C 端-项目 ----
+  /app/store/{storeId}/product/list:
+    get:
+      tags: [C端-项目]
+      summary: 门店可购项目列表
+      operationId: appStoreProductList
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/StoreIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/product/{productId}:
+    get:
+      tags: [C端-项目]
+      summary: 项目详情
+      operationId: appProductDetail
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ProductIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- C 端-次卡 ----
+  /app/times-card/list:
+    get:
+      tags: [C端-次卡]
+      summary: 我的次卡列表
+      operationId: appTimesCardList
+      parameters:
+        - name: status
+          in: query
+          schema: { type: integer, description: '2=生效中 3=已用完 4=已过期' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/times-card/{cardId}:
+    get:
+      tags: [C端-次卡]
+      summary: 我的次卡详情
+      operationId: appTimesCardDetail
+      parameters:
+        - $ref: '#/components/parameters/CardIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/times-card/{cardId}/flow:
+    get:
+      tags: [C端-次卡]
+      summary: 次卡使用记录
+      operationId: appTimesCardFlow
+      parameters:
+        - $ref: '#/components/parameters/CardIdPath'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/times-card/{cardId}/verify-code:
+    post:
+      tags: [C端-次卡]
+      summary: 生成次卡核销二维码（用户出示）
+      operationId: appTimesCardVerifyCode
+      parameters:
+        - $ref: '#/components/parameters/CardIdPath'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  # ---- C 端-优惠券 ----
+  /app/store/{storeId}/coupon/list:
+    get:
+      tags: [C端-优惠券]
+      summary: 门店可领券列表
+      operationId: appStoreCouponList
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/StoreIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/coupon/list:
+    get:
+      tags: [C端-优惠券]
+      summary: 我的券列表
+      operationId: appCouponList
+      parameters:
+        - name: status
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/coupon/{couponId}/receive:
+    post:
+      tags: [C端-优惠券]
+      summary: 领取优惠券
+      operationId: appCouponReceive
+      parameters:
+        - $ref: '#/components/parameters/CouponIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/coupon/{userCouponId}:
+    get:
+      tags: [C端-优惠券]
+      summary: 我的券详情
+      operationId: appCouponDetail
+      parameters:
+        - name: userCouponId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/coupon/{userCouponId}/verify-code:
+    post:
+      tags: [C端-优惠券]
+      summary: 生成券核销二维码
+      operationId: appCouponVerifyCode
+      parameters:
+        - name: userCouponId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /app/store/{storeId}/recharge-activity/list:
+    get:
+      tags: [C端-充值送]
+      summary: 门店充值送活动列表（游客可浏览）
+      operationId: appStoreRechargeActivityList
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/StoreIdPath'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+      description: 幂等键，相同 key 的重复请求直接返回首次结果
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, default: 20, maximum: 100 }
+    Current:
+      name: current
+      in: query
+      schema: { type: integer, default: 1 }
+      description: 当前页码（部分列表接口使用 current 而非 page）
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    ProductIdPath:
+      name: productId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    CardIdPath:
+      name: cardId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    CouponIdPath:
+      name: couponId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    StoreIdPath:
+      name: storeId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    RechargeActivityIdPath:
+      name: activityId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+
+  schemas:
+    ApiResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+          example: 200
+        message:
+          type: string
+          example: Success
+        data:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: 业务数据，结构因接口而异
+
+    AdminLoginRequest:
+      type: object
+      required: [username, password, captchaId, captchaCode]
+      properties:
+        username: { type: string, description: 登录名 }
+        password: { type: string, description: 密码 }
+        captchaId: { type: string, description: 验证码 ID }
+        captchaCode: { type: string, description: 验证码内容 }
+
+    ChangePasswordRequest:
+      type: object
+      required: [oldPassword, newPassword]
+      properties:
+        oldPassword: { type: string }
+        newPassword: { type: string, description: 8-20 位，含字母和数字 }
+
+    OpenStoreRequest:
+      type: object
+      required: [storeName, phone, password, provinceCode, cityCode, districtCode]
+      properties:
+        storeName: { type: string, description: 门店名称 }
+        phone: { type: string, description: 手机号 }
+        password: { type: string, description: 6-18 位 }
+        smsCode: { type: string, description: 短信验证码, 当前为选填, 传了才校验, 待短信通道完善后改为必填 }
+        provinceCode: { type: string, description: '省编码(GB/T 2260)' }
+        cityCode: { type: string, description: '市编码(GB/T 2260)' }
+        districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
+        address: { type: string }
+        landline: { type: string, description: '门店固定电话, 支持区号-号码/分机号及 400/800' }
+        storePhoto: { type: string, description: '门店照片 URL' }
+        frontPhoto: { type: string, description: '前台照片 URL' }
+        environmentPhoto: { type: string, description: '店内环境照片 URL' }
+
+    MemberCardRequest:
+      type: object
+      required: [cardName]
+      properties:
+        cardName: { type: string, description: '会员卡名称, 最长 128 字符' }
+        description: { type: string, description: '会员卡描述, 最长 512 字符' }
+        cardImage: { type: string, description: '会员卡图片 URL' }
+        usageNotice: { type: string, description: '使用须知' }
+        menuConfig:
+          type: array
+          description: 'C 端菜单开关, 可选 balance/coupon/timesCard'
+          items: { type: string, enum: [balance, coupon, timesCard] }
+
+    CarouselRequest:
+      type: object
+      properties:
+        title: { type: string }
+        imageUrl: { type: string }
+        linkUrl: { type: string }
+        sort: { type: integer }
+        status: { type: integer }
+
+    ToggleStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: integer
+          description: 目标状态
+        reason:
+          type: string
+
+    ProductRequest:
+      type: object
+      required: [productName, productType]
+      properties:
+        productName: { type: string, description: 项目标题，1-128 字 }
+        productType: { type: integer, description: '1=单次服务 2=次卡' }
+        price: { type: integer, format: int64, description: 售价，单位分 }
+        validDays: { type: integer, description: 有效期天数，不传=不限期 }
+        timesCount: { type: integer, minimum: 0, description: 次卡总次数，productType=2 必填，0=不限次 }
+        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
+        scopeStoreId: { type: integer, format: int64 }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        stock: { type: integer, description: 库存，-1=不限量 }
+        purchaseLimit: { type: integer, description: 每人限购，0=不限 }
+        description: { type: string }
+        images:
+          type: array
+          description: 图片列表；productType=1 必填且至少 1 张，productType=2(次卡) 可选
+          maxItems: 9
+          items:
+            type: object
+            properties:
+              imageUrl: { type: string }
+              isCover: { type: integer }
+
+    TimesCardVerifyRequest:
+      type: object
+      required: [codeNo]
+      properties:
+        codeNo: { type: string, description: 核销凭证串 }
+        storeId: { type: integer, format: int64 }
+        remark: { type: string }
+
+    OfflineRefundRequest:
+      type: object
+      required: [refundAmount, refundMethod]
+      properties:
+        refundAmount: { type: integer, format: int64, description: 线下退还金额，单位分 }
+        refundMethod: { type: integer, description: '1=现金 2=微信/支付宝转账 3=其他' }
+        operatorName: { type: string }
+        remark: { type: string }
+
+    CouponRequest:
+      type: object
+      required: [couponName, couponType, validType]
+      properties:
+        couponName: { type: string, description: 券名称，1-128 字 }
+        couponType: { type: integer, description: '1=满减 2=折扣 3=兑换' }
+        faceValue: { type: integer, format: int64, description: 满减/兑换券必填，单位分 }
+        discountRate: { type: integer, description: 折扣券必填，万分比 }
+        maxDiscount: { type: integer, format: int64, description: 折扣封顶，单位分 }
+        thresholdAmount: { type: integer, format: int64, description: 使用门槛，单位分 }
+        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
+        scopeStoreId: { type: integer, format: int64 }
+        applyScope: { type: integer, description: '1=全部项目 2=指定项目' }
+        productIds:
+          type: array
+          items: { type: integer, format: int64 }
+        issueType: { type: integer, description: '1=用户可领 2=仅后台发放' }
+        totalCount: { type: integer, description: 发行总量，-1=不限 }
+        perUserLimit: { type: integer, description: 每人限领，0=不限 }
+        validType: { type: integer, description: '1=固定日期 2=领取后N天' }
+        validStartAt: { type: string, format: date-time }
+        validEndAt: { type: string, format: date-time }
+        validDays: { type: integer, description: validType=2 时有效天数 }
+
+    CouponVerifyRequest:
+      type: object
+      required: [codeNo]
+      properties:
+        codeNo: { type: string, description: 核销凭证串 }
+        storeId: { type: integer, format: int64 }
+        remark: { type: string }
+
+    RechargeActivityRequest:
+      type: object
+      required: [activityName, tiers]
+      properties:
+        activityName: { type: string, maxLength: 15, description: '活动标题, 1~15字' }
+        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
+        scopeStoreIds:
+          type: array
+          description: 'scopeType=3 时必填且至少1个; 本门店有效门店ID, 不可重复'
+          minItems: 1
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+        startAt: { type: string, nullable: true, description: '与 endAt 同时为空=无限制' }
+        endAt: { type: string, nullable: true, description: '与 startAt 同时为空=无限制' }
+        sort: { type: integer, default: 0 }
+        tiers:
+          type: array
+          minItems: 1
+          description: '至少 1 档, 按 rechargeAmount 严格升序且不得重复'
+          items:
+            type: object
+            required: [rechargeAmount]
+            properties:
+              rechargeAmount: { type: integer, format: int64, description: '单次充值满额(分), 必须大于0' }
+              giftAmount: { type: integer, format: int64, default: 0, description: '赠送金额(分)' }
+              giftValidDays: { type: integer, nullable: true, description: '赠送金额有效期天数, null=不限' }
+              giftCoupons:
+                type: array
+                description: '赠券配置, 非必填'
+                items:
+                  type: object
+                  required: [couponId]
+                  properties:
+                    couponId: { type: integer, format: int64 }
+                    quantity: { type: integer, default: 1, minimum: 1, maximum: 9999 }
+              giftTimesCards:
+                type: array
+                description: '赠次卡配置, 非必填'
+                items:
+                  type: object
+                  required: [productId]
+                  properties:
+                    productId: { type: integer, format: int64, description: '次卡项目(product_type=2)' }
+                    quantity: { type: integer, default: 1, minimum: 1, maximum: 999 }

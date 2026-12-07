@@ -1,0 +1,42 @@
+{
+  "development": {
+    "username": "root",
+    "password": "lukuba_shopping",
+    "database": "shop_tool_express",
+    "host": "127.0.0.1",
+    "port": 3309,
+    "dialect": "mysql",
+    "timezone": "+08:00",
+    "jdcOss": {
+      "accessKeyId": "JDC_78FB4693ADF563D42A0B6692D2D6",
+      "accessKeySecret": "3598629989276B70D892CD13C6F9C2D3",
+      "bucket": "taoyuebucket",
+      "endpoint": "s3.cn-south-1.jdcloud-oss.com",
+      "targetFolder": "pay"
+    }
+  },
+  "test": {
+    "username": "root",
+    "password": null,
+    "database": "shop_tool_express_test",
+    "host": "127.0.0.1",
+    "dialect": "mysql",
+    "timezone": "+08:00"
+  },
+  "production": {
+    "username": "root",
+    "password": "36e53b7c329e83bc",
+    "database": "shop_tool_express_production",
+    "host": "127.0.0.1",
+    "port": 3306,
+    "dialect": "mysql",
+    "timezone": "+08:00",
+    "jdcOss": {
+      "accessKeyId": "JDC_78FB4693ADF563D42A0B6692D2D6",
+      "accessKeySecret": "3598629989276B70D892CD13C6F9C2D3",
+      "bucket": "taoyuebucket",
+      "endpoint": "s3.cn-south-1.jdcloud-oss.com",
+      "targetFolder": "pay"
+    }
+  }
+}
