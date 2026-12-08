@@ -9,6 +9,7 @@ import MerchantSalesperson from '@/models/MerchantSalesperson';
 import Region from '@/models/Region';
 import { BizError } from '@/utils/error';
 import { setKey } from '@/utils/redis';
+import { bindPlatformSession, isPlatformPrincipal, releasePlatformSession } from '@/utils/tokenSession';
 import { isValidPhone } from '@/utils/validate';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'shop_tool_express_secret';
@@ -62,6 +63,9 @@ class SysUserService {
       { expiresIn: JWT_EXPIRES_IN as any }
     );
 
+    // 单点登录: 覆写该账号活跃 Token, 同账号旧 Token 立即被挤出
+    await bindPlatformSession(user.id, token);
+
     // 更新最后登录时间
     await SysUser.update({ lastLoginAt: new Date() }, { where: { id: user.id } });
 
@@ -82,12 +86,16 @@ class SysUserService {
    * 登出 (Token 加入黑名单)
    */
   public async logout(token: string): Promise<void> {
-    const decoded = jwt.decode(token) as { exp: number };
+    const decoded = jwt.decode(token) as { exp: number; principalId?: number; principalType?: string };
     if (decoded?.exp) {
       const ttl = decoded.exp - Math.floor(Date.now() / 1000);
       if (ttl > 0) {
         await setKey(`token:blacklist:${token}`, '1', ttl);
       }
+    }
+    // 平台账号: 清除会话绑定 (仅当该 Token 仍是当前活跃 Token)
+    if (decoded?.principalId && isPlatformPrincipal(decoded.principalType || '')) {
+      await releasePlatformSession(decoded.principalId, token);
     }
   }
 

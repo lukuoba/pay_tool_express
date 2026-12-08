@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import response from '@/utils/response';
 import { getKey } from '@/utils/redis';
+import { getPlatformSessionToken, isPlatformPrincipal } from '@/utils/tokenSession';
 import { BizError } from '@/utils/error';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'shop_tool_express_secret';
@@ -57,6 +58,14 @@ export const authenticate = async (
 
     if (!decoded.principalType || !decoded.principalId) {
       return response.unauthorized(res, 'Token无效');
+    }
+
+    // 平台账号单点登录: 仅最新签发的 Token 有效, 旧 Token 已被新登录挤出
+    if (isPlatformPrincipal(decoded.principalType)) {
+      const activeToken = await getPlatformSessionToken(decoded.principalId);
+      if (activeToken && activeToken !== token) {
+        return response.unauthorized(res, '账号已在其他设备登录, 请重新登录');
+      }
     }
 
     req.user = decoded;

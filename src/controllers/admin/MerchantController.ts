@@ -49,9 +49,9 @@ class MerchantController {
    */
   openStore = async (req: AuthRequest, res: Response) => {
     const body = req.body || {};
-    const { storeName, phone, password, provinceCode, cityCode, districtCode, address, smsCode } = body;
-    if (!storeName || !phone || !password) {
-      return response.badRequest(res, '门店名、手机号、密码不能为空');
+    const { storeName, phone, password, provinceCode, cityCode, districtCode, address, smsCode, contactName, contactPhone } = body;
+    if (!storeName || !phone || !password || !contactName) {
+      return response.badRequest(res, '门店名、手机号、密码、联系人姓名不能为空');
     }
     if (!provinceCode || !cityCode || !districtCode) {
       return response.badRequest(res, '省市区编码不能为空');
@@ -76,6 +76,8 @@ class MerchantController {
       cityCode,
       districtCode,
       address,
+      contactName: blankToUndef(contactName),
+      contactPhone: blankToUndef(contactPhone),
       operatorId: user.principalId,
       operatorType,
     });

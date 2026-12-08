@@ -81,6 +81,7 @@ CREATE TABLE store (
   front_photo       VARCHAR(512) COMMENT '前台照片URL',
   environment_photo VARCHAR(512) COMMENT '店内环境照片URL',
   status            TINYINT NOT NULL DEFAULT 1 COMMENT '1正常 2停业',
+  expires_at        DATETIME COMMENT '年费到期时间(一年后的第二天 00:00:00, UTC+8), NULL=未设置',
   deleted_at        DATETIME COMMENT '软删除时间, NULL=未删除',
   created_by        BIGINT UNSIGNED DEFAULT 0 COMMENT '创建者 sys_user.id 或 merchant_admin.id',
   created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -111,6 +112,7 @@ CREATE TABLE store (
 | front_photo | VARCHAR(512) | 前台照片 URL, 非必填 |
 | environment_photo | VARCHAR(512) | 店内环境照片 URL, 非必填 |
 | status | TINYINT | 1=正常 2=停业(暂停服务)（吸收原 merchant.status） |
+| expires_at | DATETIME | 年费到期时间, `YYYY-MM-DD HH:mm:ss`（UTC+8）；新建门店时自动写入「一年后的第二天 00:00:00」（例: 2026-12-08 开店 → `2027-12-09 00:00:00`）；历史门店为 NULL 表示未设置 |
 | deleted_at | DATETIME | 软删除时间, **只有平台超级管理员有权操作**, NULL 表示未删除 |
 | created_by | BIGINT UNSIGNED | 创建者 sys_user.id 或 merchant_admin.id |
 
@@ -123,6 +125,7 @@ CREATE TABLE store (
 | 只有超管可删除门店 | deleted_at 的写操作仅限 SUPER_ADMIN |
 | 门店不可物理删除 | 所有删除都是软删除, 查询时统一加 `WHERE deleted_at IS NULL` |
 | 开店即创建 | `MerchantService.openStore` 开店时 INSERT store，同时创建门店老板(is_owner=1) 与该门店会员卡 |
+| 年费到期时间 | 开店事务内写入 `expires_at` = 开店日(UTC+8) + 1年 + 1天 00:00:00（即一年后的第二天零点）；年费在线下缴纳, 系统不拦截业务操作, 也不提供修改接口（续费场景另行扩展） |
 | 业务数据全部按 store_id 归属 | product/coupon/member_coupon/member_times_card/recharge_activity/verify_code 等均带 store_id |
 
 ### 关系

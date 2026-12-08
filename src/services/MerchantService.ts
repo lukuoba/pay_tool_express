@@ -14,6 +14,7 @@ import {
   USER_COUPON_STATUS_NAME,
 } from '@/services/CouponService';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
+import { CST_OFFSET_MS, makeCstDate } from '@/utils/datetime';
 import { BizError } from '@/utils/error';
 import { isValidPhone, isValidLandline, isValidImageUrl } from '@/utils/validate';
 
@@ -32,6 +33,8 @@ export interface OpenStoreParams extends StoreContactFields {
   cityCode: string; // 城市编码 (GB/T 2260)
   districtCode: string; // 区县编码 (GB/T 2260)
   address?: string; // 详细地址
+  contactName: string; // 联系人姓名(必填)
+  contactPhone?: string; // 联系人手机号, 不传默认取 phone
   operatorId: number; // 超管/代理商 sys_user.id
   operatorType: number; // 1超管 2代理商
 }
@@ -39,6 +42,7 @@ export interface OpenStoreParams extends StoreContactFields {
 export interface OpenStoreResult {
   storeId: number;
   adminId: number;
+  expiresAt: Date; // 年费到期时间 (一年后的第二天 00:00:00)
 }
 
 /** 操作者上下文 (来自 JWT) */
@@ -116,15 +120,37 @@ class MerchantService {
   }
 
   /**
+   * 年费到期时间 = 开店日(UTC+8) + 1年 + 1天 00:00:00
+   * 例: 2026-12-08 开店 → '2027-12-09 00:00:00'
+   */
+  private calcAnnualExpiry(): Date {
+    const cst = new Date(Date.now() + CST_OFFSET_MS);
+    return makeCstDate(cst.getUTCFullYear() + 1, cst.getUTCMonth(), cst.getUTCDate() + 1);
+  }
+
+  /**
    * 代理商/超管开店 (单店模型: 直接创建门店 + 门店老板 + 代理商归属关系)
    */
   public async openStore(params: OpenStoreParams): Promise<OpenStoreResult> {
-    const { storeName, landline, storePhoto, frontPhoto, environmentPhoto, phone, password, provinceCode, cityCode, districtCode, address, operatorId, operatorType } = params;
+    const { storeName, landline, storePhoto, frontPhoto, environmentPhoto, phone, password, provinceCode, cityCode, districtCode, address, contactName, contactPhone, operatorId, operatorType } = params;
     const finalStoreName = storeName.trim();
 
     // 校验手机号格式
     if (!isValidPhone(phone)) {
       throw new BizError(20001, '手机号格式错误');
+    }
+
+    // 校验联系人: 姓名必填 + 长度 + 手机号格式 (不传则默认取门店老板手机号)
+    const finalContactName = typeof contactName === 'string' ? contactName.trim() : '';
+    if (!finalContactName) {
+      throw new BizError(10001, '联系人姓名不能为空');
+    }
+    if (finalContactName.length > 64) {
+      throw new BizError(10002, '联系人姓名长度不能超过64');
+    }
+    const finalContactPhone = typeof contactPhone === 'string' && contactPhone.trim() ? contactPhone.trim() : phone;
+    if (!isValidPhone(finalContactPhone)) {
+      throw new BizError(20001, '联系人手机号格式错误');
     }
 
     // 校验门店固定电话与照片
@@ -151,7 +177,8 @@ class MerchantService {
         {
           storeNo: genNo(NO_PREFIX.STORE),
           storeName: finalStoreName,
-          contactPhone: phone,
+          contactName: finalContactName,
+          contactPhone: finalContactPhone,
           ownerType: operatorType,
           ownerId: operatorId,
           landline,
@@ -163,6 +190,7 @@ class MerchantService {
           frontPhoto,
           environmentPhoto,
           status: 1,
+          expiresAt: this.calcAnnualExpiry(),
           createdBy: operatorId,
         },
         { transaction: t }
@@ -214,6 +242,7 @@ class MerchantService {
       return {
         storeId: store.id,
         adminId: admin.id,
+        expiresAt: store.expiresAt,
       };
     });
   }
@@ -343,6 +372,7 @@ class MerchantService {
       storePhoto: m.storePhoto,
       frontPhoto: m.frontPhoto,
       environmentPhoto: m.environmentPhoto,
+      expiresAt: m.expiresAt || null,
       ownerType: m.ownerType,
       ownerTypeName: OWNER_TYPE_NAME[m.ownerType] || '',
       salespersonName: m.ownerType === 2 ? salespersonNameMap.get(m.ownerId) || null : null,
@@ -443,6 +473,7 @@ class MerchantService {
       frontPhoto: store.frontPhoto,
       environmentPhoto: store.environmentPhoto,
       status: store.status,
+      expiresAt: store.expiresAt || null,
     };
   }
 
@@ -518,6 +549,7 @@ class MerchantService {
       contactName: store.contactName,
       contactPhone: store.contactPhone,
       status: store.status,
+      expiresAt: store.expiresAt || null,
     };
   }
 
