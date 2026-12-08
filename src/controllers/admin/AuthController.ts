@@ -43,20 +43,6 @@ class AuthController {
     await SysUserService.changePassword(req.user!.principalId, oldPassword, newPassword);
     return response.success(res, null, '密码修改成功');
   };
-
-  /**
-   * 超管重置代理商密码
-   */
-  resetPassword = async (req: AuthRequest, res: Response) => {
-    const { userId, newPassword } = req.body;
-
-    if (!userId || !newPassword) {
-      return response.badRequest(res, '参数错误');
-    }
-
-    await SysUserService.resetPassword(req.user!.principalId, Number(userId), newPassword);
-    return response.success(res, null, '密码重置成功');
-  };
 }
 
 export default new AuthController();

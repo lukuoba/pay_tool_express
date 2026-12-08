@@ -122,33 +122,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
 
-  /admin/reset-password:
-    post:
-      tags: [平台侧-认证]
-      summary: 重置账号密码（仅超管）
-      operationId: adminResetPassword
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [userId, newPassword]
-              properties:
-                userId:
-                  type: integer
-                  format: int64
-                newPassword:
-                  type: string
-                  description: 新密码，长度 8-20，含字母和数字
-      responses:
-        '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-
   /admin/users:
     get:
       tags: [平台侧-账号管理]
@@ -1643,8 +1616,8 @@ paths:
     get:
       tags: [C端-公共]
       summary: 省市区三级树
+      description: 需携带 C 端登录 Token（/app/auth/* 登录返回，principalType=APP_USER）；未携带 Token 或 Token 无效返回 401；Token 剩余有效期不足时不可访问
       operationId: appRegionTree
-      security: []
       responses:
         '200':
           description: 成功

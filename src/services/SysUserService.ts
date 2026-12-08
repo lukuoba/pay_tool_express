@@ -123,27 +123,6 @@ class SysUserService {
   }
 
   /**
-   * 超管重置代理商密码
-   */
-  public async resetPassword(adminUserId: number, targetUserId: number, newPassword: string): Promise<void> {
-    const admin = await SysUser.findByPk(adminUserId);
-    if (!admin || admin.userType !== 1) {
-      throw new BizError(403, '仅超级管理员可重置密码', 403);
-    }
-    const target = await SysUser.findByPk(targetUserId);
-    if (!target || target.userType !== 2) {
-      throw new BizError(10004, '代理商不存在');
-    }
-
-    const salt = bcrypt.genSaltSync(10);
-    const hash = bcrypt.hashSync(newPassword, salt);
-    await SysUser.update(
-      { passwordHash: hash, mustChangePwd: 1 },
-      { where: { id: targetUserId } }
-    );
-  }
-
-  /**
    * 手机号脱敏
    */
   private maskPhone(phone: string): string {

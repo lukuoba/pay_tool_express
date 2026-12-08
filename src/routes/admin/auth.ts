@@ -15,7 +15,6 @@ const router = Router();
  */
 router.post('/logout', authenticate, AuthController.logout);
 router.post('/change-password', authenticate, AuthController.changePassword);
-router.post('/reset-password', authenticate, superAdminAuth, AuthController.resetPassword);
 
 /**
  *  平台账号管理 (仅超级管理员)
