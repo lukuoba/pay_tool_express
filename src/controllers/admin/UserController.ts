@@ -11,10 +11,10 @@ import { getPagination, getPaginationResult } from '@/utils/pagination';
 class UserController {
   /**
    * 获取微信用户列表 (分页 + 筛选)
-   * GET /admin/user?current=1&pageSize=10&nickname=xx&phone=xx&status=1
+   * GET /admin/user?page=1&pageSize=10&nickname=xx&phone=xx&status=1
    */
   getUserList = catchAsync(async (req: Request, res: Response) => {
-    const { current, pageSize, limit, offset } = getPagination(req);
+    const { page, pageSize, limit, offset } = getPagination(req);
     const { nickname, phone, status } = req.query;
 
     const where: any = { role: 'user' };
@@ -42,7 +42,7 @@ class UserController {
       attributes: { exclude: ['password', 'sessionKey'] },
     });
 
-    response.success(res, getPaginationResult(rows, count, current, pageSize));
+    response.success(res, getPaginationResult(rows, count, page, pageSize));
   });
 
   /**

@@ -22,7 +22,7 @@ class LogController {
    * 支持按级别/关键词/时间区间/操作人筛选
    */
   getLogList = catchAsync(async (req: Request, res: Response) => {
-    const { current, pageSize, limit, offset } = getPagination(req);
+    const { page, pageSize, limit, offset } = getPagination(req);
     const { level, keyword, startTime, endTime, operatorId, operatorType } = req.query as Record<string, string>;
 
     const where: Record<string | symbol, any> = {};
@@ -70,7 +70,7 @@ class LogController {
       timestamp: row.timestamp,
     }));
 
-    response.success(res, getPaginationResult(list, count, current, pageSize), '日志列表获取成功');
+    response.success(res, getPaginationResult(list, count, page, pageSize), '日志列表获取成功');
   });
   /**
    * 删除日志 (统一接口)

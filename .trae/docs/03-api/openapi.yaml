@@ -456,6 +456,102 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
 
+  /admin/talk-script:
+    get:
+      tags: [平台侧-话术管理]
+      summary: 话术列表
+      description: |
+        需登录态校验 Token；超级管理员与代理商（SALESPERSON）均可调用。
+        支持按场景模糊筛选，分页返回。
+      operationId: adminTalkScriptList
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+          description: 页码
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 10 }
+          description: 每页条数，最大100
+        - name: scene
+          in: query
+          schema: { type: string }
+          description: 场景模糊筛选（可选）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    post:
+      tags: [平台侧-话术管理]
+      summary: 创建话术
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商与门店管理员返回 403。创建人自动记录为当前登录账号。
+      operationId: adminTalkScriptCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scene, content]
+              properties:
+                scene:
+                  type: string
+                  description: 话术场景，必填，最长64字符
+                content:
+                  type: string
+                  description: 话术内容，必填
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/talk-script/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    put:
+      tags: [平台侧-话术管理]
+      summary: 更新话术
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用。scene/content 至少传一项。
+      operationId: adminTalkScriptUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scene:
+                  type: string
+                  description: 话术场景，最长64字符
+                content:
+                  type: string
+                  description: 话术内容
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    delete:
+      tags: [平台侧-话术管理]
+      summary: 删除话术
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用。
+      operationId: adminTalkScriptDelete
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
   /admin/user:
     get:
       tags: [平台侧-C端用户]
@@ -463,7 +559,7 @@ paths:
       description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
       operationId: adminUserList
       parameters:
-        - $ref: '#/components/parameters/Current'
+        - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
         - name: nickname
           in: query
@@ -511,9 +607,10 @@ paths:
         支持按日志级别、关键词（模糊匹配 message）、时间区间、操作人筛选，参数均可选且可组合。
         meta 为结构化对象（原库存为 JSON 字符串，出参已解析；解析失败时原样返回字符串）。
         操作人字段依赖登录态，登录后产生的日志才有值；定时任务、匿名请求产生的日志 operatorId/operatorType 为 null。
+        日志默认保留 30 天（环境变量 LOG_RETENTION_DAYS 可调），每日 03:00 (UTC+8) 系统自动清理超期记录。
       operationId: adminLogList
       parameters:
-        - $ref: '#/components/parameters/Current'
+        - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
         - name: level
           in: query
@@ -573,7 +670,7 @@ paths:
                             operatorType: { type: string, nullable: true, description: 操作人类型, 匿名请求为 null }
                             timestamp: { type: string, description: 日志时间 YYYY-MM-DD HH:mm:ss (UTC+8) }
                       total: { type: integer, description: 总条数 }
-                      current: { type: integer, description: 当前页码 }
+                      page: { type: integer, description: 当前页码 }
                       pageSize: { type: integer, description: 每页条数 }
     delete:
       tags: [平台侧-日志]
@@ -1622,7 +1719,7 @@ paths:
     get:
       tags: [C端-公共]
       summary: 省市区三级树
-      description: 需携带 C 端登录 Token（/app/auth/* 登录返回，principalType=APP_USER）；未携带 Token 或 Token 无效返回 401；Token 剩余有效期不足时不可访问
+      description: 需携带任意角色的有效 Token（平台账号 / 门店管理员 / C 端用户均可）；未携带 Token 或 Token 无效/过期返回 401；省市区数据为配置数据，与登录角色无关
       operationId: appRegionTree
       responses:
         '200':
@@ -2020,11 +2117,11 @@ components:
       name: pageSize
       in: query
       schema: { type: integer, default: 20, maximum: 100 }
-    Current:
-      name: current
+    Page:
+      name: page
       in: query
       schema: { type: integer, default: 1 }
-      description: 当前页码（部分列表接口使用 current 而非 page）
+      description: 页码，从1开始
     IdPath:
       name: id
       in: path

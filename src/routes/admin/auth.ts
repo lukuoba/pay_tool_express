@@ -7,6 +7,7 @@ import UserController from '@/controllers/admin/UserController';
 import AuthController from '@/controllers/admin/AuthController';
 import MerchantController from '@/controllers/admin/MerchantController';
 import SysUserController from '@/controllers/admin/SysUserController';
+import TalkScriptController from '@/controllers/admin/TalkScriptController';
 
 const router = Router();
 
@@ -44,6 +45,16 @@ router.get('/carousel', authenticate, requireRole('SUPER_ADMIN', 'SALESPERSON'),
 router.post('/carousel', authenticate, superAdminAuth, CarouselController.createCarousel);
 router.put('/carousel/:id', authenticate, superAdminAuth, CarouselController.updateCarousel);
 router.delete('/carousel/:id', authenticate, superAdminAuth, CarouselController.deleteCarousel);
+
+/**
+ *  话术管理
+ *  列表: 超级管理员 + 代理商 均可调用
+ *  新增/编辑/删除: 仅超级管理员
+ */
+router.get('/talk-script', authenticate, requireRole('SUPER_ADMIN', 'SALESPERSON'), TalkScriptController.getTalkScriptList);
+router.post('/talk-script', authenticate, superAdminAuth, TalkScriptController.createTalkScript);
+router.put('/talk-script/:id', authenticate, superAdminAuth, TalkScriptController.updateTalkScript);
+router.delete('/talk-script/:id', authenticate, superAdminAuth, TalkScriptController.deleteTalkScript);
 
 /**
  *  用户相关 (仅超级管理员)

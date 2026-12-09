@@ -4,6 +4,7 @@ import sequelize from '@/db';
 import '@/models'; // Import models to ensure they are registered
 import router from '@/routes';
 import { errorHandler } from '@/middlewares/errorHandler';
+import { startLogCleanupJob } from '@/jobs/logCleanup';
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -33,6 +34,8 @@ app.get('/', (req: Request, res: Response) => {
 
     app.listen(port, () => {
       console.log(`Server is running at http://localhost:${port}`);
+      // 数据库日志定时清理 (每日 03:00 UTC+8)
+      startLogCleanupJob();
     });
   } catch (error) {
     console.error('Unable to connect to the database:', error);
