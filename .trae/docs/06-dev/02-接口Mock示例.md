@@ -71,7 +71,6 @@ note: 金额单位为分; 时间入参 ISO8601 UTC+8, 出参 YYYY-MM-DD 或 YYYY
   "storeName": "美丽人生美容连锁",
   "phone": "13900000001",
   "password": "12345678",
-  "smsCode": "1234",
   "provinceCode": "110000",
   "cityCode": "110100",
   "districtCode": "110108",

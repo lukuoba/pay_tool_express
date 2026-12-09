@@ -1,7 +1,7 @@
 import { sms } from 'tencentcloud-sdk-nodejs-sms';
 import MerchantAdmin from '@/models/MerchantAdmin';
 import SysUser from '@/models/SysUser';
-import { setKey, getKey, delKey, redisClient } from '@/utils/redis';
+import { setKey, delKey, redisClient } from '@/utils/redis';
 import { BizError } from '@/utils/error';
 import { isValidPhone } from '@/utils/validate';
 import logger from '@/utils/logger';
@@ -170,26 +170,6 @@ class SmsService {
     }
 
     return { expiresIn: CODE_TTL_SECONDS };
-  }
-
-  /**
-   * 校验门店注册验证码 (一次性, 无论成败均销毁)
-   */
-  public async verifyMerchantRegisterCode(phone: unknown, code: unknown): Promise<void> {
-    if (!isValidPhone(phone)) {
-      throw new BizError(20001, '手机号格式错误');
-    }
-    const codeStr = String(code ?? '').trim();
-    if (!/^\d{6}$/.test(codeStr)) {
-      throw new BizError(20004, '验证码无效或已过期');
-    }
-
-    const cached = await getKey<string>(codeKeyOf(phone));
-    await delKey(codeKeyOf(phone));
-
-    if (!cached || String(cached) !== codeStr) {
-      throw new BizError(20004, '验证码无效或已过期');
-    }
   }
 }
 

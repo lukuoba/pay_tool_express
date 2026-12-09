@@ -49,7 +49,7 @@ class MerchantController {
    */
   openStore = async (req: AuthRequest, res: Response) => {
     const body = req.body || {};
-    const { storeName, phone, password, provinceCode, cityCode, districtCode, address, smsCode, contactName, contactPhone } = body;
+    const { storeName, phone, password, provinceCode, cityCode, districtCode, address, contactName, contactPhone } = body;
     if (!storeName || !phone || !password || !contactName) {
       return response.badRequest(res, '门店名、手机号、密码、联系人姓名不能为空');
     }
@@ -58,10 +58,6 @@ class MerchantController {
     }
     if (password.length < 6 || password.length > 18) {
       return response.badRequest(res, '密码长度需6-18位');
-    }
-    // 短信验证码暂设为选填, 传了才校验 (待短信通道完善后改为必填)
-    if (smsCode) {
-      await SmsService.verifyMerchantRegisterCode(phone, smsCode);
     }
 
     const user = req.user!;
@@ -115,10 +111,8 @@ class MerchantController {
   };
 
   /**
-   * 编辑门店信息
-   * PUT /merchant/store/:storeId  (门店后台)
-   * PUT /admin/store/:storeId     (超管)
-   * 权限由 Service 层根据 JWT 判定: 门店管理员仅本店, 门店管理员本门店, 超管全部
+   * 编辑门店信息 (合并接口, 仅超级管理员)
+   * PUT /admin/store/:storeId
    */
   updateStore = async (req: AuthRequest, res: Response) => {
     const storeId = Number(req.params.storeId);
@@ -131,39 +125,16 @@ class MerchantController {
       storeId,
       {
         storeName: body.storeName,
+        contactName: body.contactName !== undefined ? pickUpdateText(body.contactName) : undefined,
+        contactPhone: body.contactPhone !== undefined ? pickUpdateText(body.contactPhone) : undefined,
         address: body.address !== undefined ? pickUpdateText(body.address) : undefined,
         provinceCode: body.provinceCode,
         cityCode: body.cityCode,
         districtCode: body.districtCode,
+        phone: body.phone !== undefined ? pickUpdateText(body.phone) : undefined,
         ...pickUpdateContact(body),
       },
       req.user!
-    );
-
-    return response.success(res, data, '门店信息已更新');
-  };
-
-  /**
-   * 编辑门店信息 (门店名/联系人)
-   * PUT /admin/merchant/:storeId (超管)
-   */
-  updateMerchantInfo = async (req: AuthRequest, res: Response) => {
-    const user = req.user!;
-    const storeId = req.params.storeId !== undefined ? Number(req.params.storeId) : user.storeId;
-
-    if (!Number.isInteger(storeId) || storeId <= 0) {
-      return response.badRequest(res, '门店ID不合法');
-    }
-
-    const body = req.body || {};
-    const data = await MerchantService.updateMerchantInfo(
-      storeId,
-      {
-        storeName: body.storeName,
-        contactName: body.contactName !== undefined ? pickUpdateText(body.contactName) : undefined,
-        contactPhone: body.contactPhone !== undefined ? pickUpdateText(body.contactPhone) : undefined,
-      },
-      user
     );
 
     return response.success(res, data, '门店信息已更新');

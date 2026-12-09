@@ -55,17 +55,17 @@ export interface OperatorContext {
 
 export interface UpdateStoreParams extends StoreContactFields {
   storeName?: string;
+  contactName?: string | null;
+  contactPhone?: string | null;
   provinceCode?: string;
   cityCode?: string;
   districtCode?: string;
   address?: string | null;
+  phone?: string; // 门店老板登录手机号, 修改后密码重置为 123456
 }
 
-export interface UpdateMerchantParams {
-  storeName?: string;
-  contactName?: string | null;
-  contactPhone?: string | null;
-}
+/** 修改登录手机号后重置的默认密码 */
+const DEFAULT_OWNER_PASSWORD = '123456';
 
 class MerchantService {
   /**
@@ -388,8 +388,38 @@ class MerchantService {
   }
 
   /**
-   * 编辑门店信息
-   * 权限: 超管可编辑任意门店; 门店管理员仅本门店
+   * 校验门店老板登录手机号变更
+   * - 手机号格式严格校验
+   * - 与当前手机号一致时视为未变更, 返回 null (不重置密码)
+   * - 与 merchant_admin / sys_user 已有手机号冲突时报 10006
+   */
+  private async prepareOwnerPhoneChange(storeId: number, phone: string) {
+    if (!isValidPhone(phone)) {
+      throw new BizError(20001, '手机号格式错误');
+    }
+
+    const owner = await MerchantAdmin.findOne({ where: { storeId, isOwner: 1 } });
+    if (!owner) {
+      throw new BizError(30006, '门店老板账号不存在');
+    }
+
+    if (owner.phone === phone) return null;
+
+    const adminDup = await MerchantAdmin.count({ where: { phone, id: { [Op.ne]: owner.id } } });
+    if (adminDup > 0) {
+      throw new BizError(10006, '该手机号已注册为门店管理员');
+    }
+    const sysDup = await SysUser.count({ where: { phone } });
+    if (sysDup > 0) {
+      throw new BizError(10006, '该手机号已注册为平台账号');
+    }
+
+    return { owner, phone };
+  }
+
+  /**
+   * 编辑门店信息 (合并接口, 仅超级管理员)
+   * 可编辑: 门店名 / 联系人姓名 / 联系人电话 / 登录手机号 / 省市区 / 地址 / 固定电话 / 三张照片
    */
   public async updateStoreInfo(storeId: number, payload: UpdateStoreParams, operator: OperatorContext) {
     if (!Number.isInteger(storeId) || storeId <= 0) {
@@ -401,15 +431,12 @@ class MerchantService {
       throw new BizError(30005, '门店不存在');
     }
 
-    // 数据权限: 白名单枚举
     if (operator.principalType !== 'SUPER_ADMIN') {
-      if (operator.principalType !== 'MERCHANT_ADMIN' || store.id !== operator.storeId) {
-        throw new BizError(10003, '无权限编辑该门店');
-      }
+      throw new BizError(10003, '仅超级管理员可编辑门店');
     }
 
     const updates: any = {};
-    const { storeName, address, provinceCode, cityCode, districtCode } = payload;
+    const { storeName, address, provinceCode, cityCode, districtCode, phone, contactName, contactPhone } = payload;
 
     if (storeName !== undefined) {
       if (typeof storeName !== 'string' || !storeName.trim()) {
@@ -420,6 +447,27 @@ class MerchantService {
         throw new BizError(10002, '门店名称长度不能超过128');
       }
       updates.storeName = name;
+    }
+
+    if (contactName !== undefined) {
+      if (contactName !== null && typeof contactName !== 'string') {
+        throw new BizError(10002, '联系人姓名格式错误');
+      }
+      if (typeof contactName === 'string' && contactName.length > 64) {
+        throw new BizError(10002, '联系人姓名长度不能超过64');
+      }
+      updates.contactName = typeof contactName === 'string' ? (contactName.trim() || null) : null;
+    }
+
+    if (contactPhone !== undefined) {
+      if (contactPhone === null || contactPhone === '') {
+        updates.contactPhone = null;
+      } else {
+        if (!isValidPhone(contactPhone)) {
+          throw new BizError(20001, '联系人手机号格式错误');
+        }
+        updates.contactPhone = contactPhone;
+      }
     }
 
     if (address !== undefined) {
@@ -454,16 +502,48 @@ class MerchantService {
       updates.districtCode = districtCode;
     }
 
-    if (!Object.keys(updates).length) {
+    // 登录手机号: 变更后重置密码为 123456 (接口仅超管可调用)
+    let phoneChange: Awaited<ReturnType<MerchantService['prepareOwnerPhoneChange']>> = null;
+    if (phone !== undefined) {
+      if (typeof phone !== 'string') {
+        throw new BizError(20001, '手机号格式错误');
+      }
+      phoneChange = await this.prepareOwnerPhoneChange(storeId, phone.trim());
+    }
+
+    if (!Object.keys(updates).length && !phoneChange) {
       throw new BizError(10002, '没有需要更新的内容');
     }
 
-    await store.update(updates);
+    await sequelize.transaction(async (transaction) => {
+      if (Object.keys(updates).length) {
+        await store.update(updates, { transaction });
+      }
+      if (phoneChange) {
+        const salt = bcrypt.genSaltSync(10);
+        await phoneChange.owner.update(
+          {
+            phone: phoneChange.phone,
+            passwordHash: bcrypt.hashSync(DEFAULT_OWNER_PASSWORD, salt),
+            mustChangePwd: 1,
+          },
+          { transaction }
+        );
+      }
+    });
+
+    const ownerAdmin = await MerchantAdmin.findOne({
+      where: { storeId: store.id, isOwner: 1 },
+      attributes: ['phone'],
+    });
 
     return {
       storeId: store.id,
       storeNo: store.storeNo,
       storeName: store.storeName,
+      phone: ownerAdmin?.phone || null,
+      contactName: store.contactName,
+      contactPhone: store.contactPhone,
       landline: store.landline,
       provinceCode: store.provinceCode,
       cityCode: store.cityCode,
@@ -472,82 +552,6 @@ class MerchantService {
       storePhoto: store.storePhoto,
       frontPhoto: store.frontPhoto,
       environmentPhoto: store.environmentPhoto,
-      status: store.status,
-      expiresAt: store.expiresAt || null,
-    };
-  }
-
-  /**
-   * 编辑门店信息 (门店名/联系人) — 单店模型下作用于 store
-   * 权限: 超管可编辑任意门店; 门店老板 (isOwner=1) 可编辑本门店
-   */
-  public async updateMerchantInfo(storeId: number, payload: UpdateMerchantParams, operator: OperatorContext) {
-    if (!Number.isInteger(storeId) || storeId <= 0) {
-      throw new BizError(10002, '门店ID不合法');
-    }
-
-    const store = await Store.findByPk(storeId);
-    if (!store) {
-      throw new BizError(30002, '门店不存在');
-    }
-
-    if (operator.principalType !== 'SUPER_ADMIN') {
-      const isStoreOwner =
-        operator.principalType === 'MERCHANT_ADMIN' &&
-        operator.isOwner === 1 &&
-        operator.storeId === storeId;
-      if (!isStoreOwner) {
-        throw new BizError(10003, '仅门店老板可编辑门店信息');
-      }
-    }
-
-    const updates: any = {};
-    const { storeName, contactName, contactPhone } = payload;
-
-    if (storeName !== undefined) {
-      if (typeof storeName !== 'string' || !storeName.trim()) {
-        throw new BizError(10002, '门店名称不能为空');
-      }
-      const name = storeName.trim();
-      if (name.length > 128) {
-        throw new BizError(10002, '门店名称长度不能超过128');
-      }
-      updates.storeName = name;
-    }
-
-    if (contactName !== undefined) {
-      if (contactName !== null && typeof contactName !== 'string') {
-        throw new BizError(10002, '联系人姓名格式错误');
-      }
-      if (typeof contactName === 'string' && contactName.length > 64) {
-        throw new BizError(10002, '联系人姓名长度不能超过64');
-      }
-      updates.contactName = typeof contactName === 'string' ? (contactName.trim() || null) : null;
-    }
-
-    if (contactPhone !== undefined) {
-      if (contactPhone === null || contactPhone === '') {
-        updates.contactPhone = null;
-      } else {
-        if (!isValidPhone(contactPhone)) {
-          throw new BizError(20001, '手机号格式错误');
-        }
-        updates.contactPhone = contactPhone;
-      }
-    }
-
-    if (!Object.keys(updates).length) {
-      throw new BizError(10002, '没有需要更新的内容');
-    }
-
-    await store.update(updates);
-
-    return {
-      storeId: store.id,
-      storeNo: store.storeNo,
-      storeName: store.storeName,
-      contactName: store.contactName,
-      contactPhone: store.contactPhone,
       status: store.status,
       expiresAt: store.expiresAt || null,
     };

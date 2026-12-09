@@ -33,7 +33,6 @@ router.post('/users/:userId/reset-password', authenticate, superAdminAuth, SysUs
 router.post('/merchant/open-store/sms-code', adminAuth, MerchantController.sendOpenStoreSmsCode);
 router.post('/merchant/open-store', adminAuth, MerchantController.openStore);
 router.get('/merchant/list', adminAuth, MerchantController.getMerchantList);
-router.put('/merchant/:storeId', authenticate, superAdminAuth, MerchantController.updateMerchantInfo);
 router.put('/store/:storeId', authenticate, superAdminAuth, MerchantController.updateStore);
 
 /**
@@ -47,16 +46,16 @@ router.put('/carousel/:id', authenticate, superAdminAuth, CarouselController.upd
 router.delete('/carousel/:id', authenticate, superAdminAuth, CarouselController.deleteCarousel);
 
 /**
- *  用户相关
+ *  用户相关 (仅超级管理员)
  */
-router.get('/user', adminAuth, UserController.getUserList);
-router.put('/user/:id/status', adminAuth, UserController.updateUserStatus);
+router.get('/user', authenticate, superAdminAuth, UserController.getUserList);
+router.put('/user/:id/status', authenticate, superAdminAuth, UserController.updateUserStatus);
 
 /**
- *  日志相关
+ *  日志相关 (仅超级管理员)
  */
-router.get('/logs', adminAuth, LogController.getLogList);
-router.delete('/logs', adminAuth, LogController.deleteLog); // 批量删除
+router.get('/logs', authenticate, superAdminAuth, LogController.getLogList);
+router.delete('/logs', authenticate, superAdminAuth, LogController.deleteLog); // 批量删除
 /**
  *  公共相关
  * 上传文件到OSS签名

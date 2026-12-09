@@ -57,6 +57,16 @@ interface ApiResponse<T = any> {
 }
 
 /**
+ * 提取当前请求的操作人信息 (登录态由 auth 中间件挂载到 req.user)
+ * 匿名请求返回空对象
+ */
+function extractOperator(res: Response): { operatorId?: number; operatorType?: string } {
+  const user = (res.req as any)?.user;
+  if (!user?.principalId) return {};
+  return { operatorId: user.principalId, operatorType: user.principalType };
+}
+
+/**
  * 成功响应
  * @param res Express Response 对象
  * @param data 返回的数据
@@ -76,7 +86,11 @@ export const success = <T>(
     message,
     data: normalized,
   };
-  logger.info(`[Response Success] ${message}`, { code, data: process.env.NODE_ENV === 'development' ? normalized : undefined });
+  logger.info(`[Response Success] ${message}`, {
+    code,
+    data: process.env.NODE_ENV === 'development' ? normalized : undefined,
+    ...extractOperator(res),
+  });
   return res.status(code).json(response);
 };
 
@@ -105,7 +119,7 @@ export const error = (
 
   // 提取 Error 对象的可枚举+不可枚举属性, 避免 JSON.stringify(Error) 变成 {}
   const errorDetail = err ? extractError(err) : undefined;
-  logger.error(`[Response Error] ${message}`, { code, error: errorDetail });
+  logger.error(`[Response Error] ${message}`, { code, error: errorDetail, ...extractOperator(res) });
 
   return res.status(code).json(response);
 };

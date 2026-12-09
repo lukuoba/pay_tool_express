@@ -11,13 +11,15 @@ export default class SequelizeTransport extends Transport {
       this.emit('logged', info);
     });
 
-    const { level, message, ...meta } = info;
+    const { level, message, operatorId, operatorType, ...meta } = info;
 
     Log.create({
       level,
       message,
       meta: JSON.stringify(meta),
       timestamp: new Date(),
+      operatorId: operatorId ?? null,
+      operatorType: operatorType ?? null,
     })
       .then(() => {
         callback();

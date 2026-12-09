@@ -7,6 +7,8 @@ interface LogAttributes {
   message: string;
   meta: string;
   timestamp: Date;
+  operatorId?: number | null;
+  operatorType?: string | null;
 }
 
 interface LogCreationAttributes extends Optional<LogAttributes, 'id'> {}
@@ -17,6 +19,8 @@ class Log extends Model<LogAttributes, LogCreationAttributes> {
   public message!: string;
   public meta!: string;
   public timestamp!: Date;
+  public operatorId?: number | null;
+  public operatorType?: string | null;
 }
 
 Log.init({
@@ -41,6 +45,18 @@ Log.init({
   timestamp: {
     allowNull: false,
     type: DataTypes.DATE,
+  },
+  operatorId: {
+    type: DataTypes.INTEGER.UNSIGNED,
+    allowNull: true,
+    field: 'operator_id',
+    comment: '操作人ID',
+  },
+  operatorType: {
+    type: DataTypes.STRING(32),
+    allowNull: true,
+    field: 'operator_type',
+    comment: '操作人类型',
   },
 }, {
   sequelize,

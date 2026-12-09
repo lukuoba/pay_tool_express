@@ -460,6 +460,7 @@ paths:
     get:
       tags: [平台侧-C端用户]
       summary: C 端用户列表
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
       operationId: adminUserList
       parameters:
         - $ref: '#/components/parameters/Current'
@@ -488,6 +489,7 @@ paths:
     put:
       tags: [平台侧-C端用户]
       summary: 切换 C 端用户启用/禁用状态
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
       operationId: adminUserToggleStatus
       parameters:
         - $ref: '#/components/parameters/IdPath'
@@ -503,20 +505,80 @@ paths:
     get:
       tags: [平台侧-日志]
       summary: 操作日志列表
+      description: |
+        需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403。
+        按 timestamp 倒序返回。
+        支持按日志级别、关键词（模糊匹配 message）、时间区间、操作人筛选，参数均可选且可组合。
+        meta 为结构化对象（原库存为 JSON 字符串，出参已解析；解析失败时原样返回字符串）。
+        操作人字段依赖登录态，登录后产生的日志才有值；定时任务、匿名请求产生的日志 operatorId/operatorType 为 null。
       operationId: adminLogList
       parameters:
         - $ref: '#/components/parameters/Current'
         - $ref: '#/components/parameters/PageSize'
+        - name: level
+          in: query
+          required: false
+          description: 日志级别，精确匹配
+          schema: { type: string, enum: [info, warn, error] }
+        - name: keyword
+          in: query
+          required: false
+          description: 关键词，对 message 做模糊匹配
+          schema: { type: string }
+        - name: startTime
+          in: query
+          required: false
+          description: 起始时间（含），ISO 8601 UTC+8，如 2026-12-09T00:00:00 或 2026-12-09
+          schema: { type: string }
+        - name: endTime
+          in: query
+          required: false
+          description: 结束时间（含），ISO 8601 UTC+8；仅传日期时自动补齐到当天 23:59:59
+          schema: { type: string }
+        - name: operatorId
+          in: query
+          required: false
+          description: 操作人ID（平台为 sys_user.id，门店为 store_admin.id，C端为 app_user.id）
+          schema: { type: integer, format: int64 }
+        - name: operatorType
+          in: query
+          required: false
+          description: 操作人类型，精确匹配
+          schema: { type: string, enum: [SUPER_ADMIN, SALESPERSON, MERCHANT_ADMIN, APP_USER] }
       responses:
         '200':
           description: 成功
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApiResponse'
+                type: object
+                properties:
+                  code: { type: integer, example: 200 }
+                  message: { type: string, example: 日志列表获取成功 }
+                  data:
+                    type: object
+                    properties:
+                      list:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: integer, description: 日志ID }
+                            level: { type: string, description: 日志级别 }
+                            message: { type: string, description: 日志正文 }
+                            meta:
+                              type: object
+                              description: 附加信息(已解析为对象, 通常含 code/data/error)
+                            operatorId: { type: integer, nullable: true, description: 操作人ID, 匿名请求为 null }
+                            operatorType: { type: string, nullable: true, description: 操作人类型, 匿名请求为 null }
+                            timestamp: { type: string, description: 日志时间 YYYY-MM-DD HH:mm:ss (UTC+8) }
+                      total: { type: integer, description: 总条数 }
+                      current: { type: integer, description: 当前页码 }
+                      pageSize: { type: integer, description: 每页条数 }
     delete:
       tags: [平台侧-日志]
       summary: 批量删除日志
+      description: 需登录态校验 Token；仅超级管理员（SUPER_ADMIN）可调用，代理商/运营商与门店管理员均返回 403
       operationId: adminLogDelete
       requestBody:
         required: true
@@ -613,75 +675,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
 
-  /merchant/store/{storeId}:
-    put:
-      tags: [门店侧-门店]
-      summary: 编辑门店信息
-      description: 门店老板/门店员工可编辑本门店任意门店; 门店管理员仅可编辑本门店 (JWT storeId 强校验)
-      operationId: merchantStoreUpdate
-      parameters:
-        - name: storeId
-          in: path
-          required: true
-          schema: { type: integer, format: int64 }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                storeName: { type: string, description: '门店名称, 同门店下唯一' }
-                provinceCode: { type: string, description: '省编码(GB/T 2260), 与市/区县需同时传' }
-                cityCode: { type: string, description: '市编码(GB/T 2260)' }
-                districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
-                address: { type: string, description: '传 null 或空串清空' }
-                landline: { type: string, description: '门店固定电话, 传 null 或空串清空' }
-                storePhoto: { type: string, description: '门店照片 URL, 传 null 或空串清空' }
-                frontPhoto: { type: string, description: '前台照片 URL, 传 null 或空串清空' }
-                environmentPhoto: { type: string, description: '店内环境照片 URL, 传 null 或空串清空' }
-      responses:
-        '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-
-  /admin/merchant/{storeId}:
-    put:
-      tags: [平台侧-门店]
-      summary: 超级管理员编辑门店信息
-      description: 仅 SUPER_ADMIN 可调用; 门店已注销(status=3)时拒绝修改
-      operationId: adminMerchantUpdate
-      parameters:
-        - name: storeId
-          in: path
-          required: true
-          schema: { type: integer, format: int64 }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                storeName: { type: string, description: '门店名称, 1-128 字' }
-                contactName: { type: string, description: '联系人姓名' }
-                contactPhone: { type: string, description: '联系人手机号, 严格格式校验' }
-      responses:
-        '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse'
-
   /admin/store/{storeId}:
     put:
       tags: [平台侧-门店]
-      summary: 超级管理员编辑门店信息
-      description: 仅 SUPER_ADMIN 可调用, 可编辑任意门店
+      summary: 超级管理员编辑门店信息（合并接口）
+      description: |
+        仅 SUPER_ADMIN 可调用，可编辑任意门店；门店老板/门店员工不可调用（原 PUT /admin/merchant/{storeId} 与 PUT /merchant/store/{storeId} 已下线合并至此）。
+        合并后可编辑字段：门店名 / 联系人姓名 / 联系人电话 / 登录手机号 / 省市区 / 地址 / 固定电话 / 三张照片。
+        phone 为门店老板登录手机号，变更后密码自动重置为 123456 且 mustChangePwd=1；门店已注销(status=3)时拒绝修改。
       operationId: adminStoreUpdate
       parameters:
         - name: storeId
@@ -695,11 +696,16 @@ paths:
             schema:
               type: object
               properties:
-                storeName: { type: string, description: '门店名称, 同门店下唯一' }
+                storeName: { type: string, description: '门店名称, 1-128 字' }
+                contactName: { type: string, description: '联系人姓名, ≤64 字, 传 null 或空串清空' }
+                contactPhone: { type: string, description: '联系人手机号, 严格格式校验, 传 null 或空串清空' }
+                phone:
+                  type: string
+                  description: '门店老板登录手机号, 严格格式校验且需全局唯一; 与当前手机号不同时自动将密码重置为 123456 并置 mustChangePwd=1'
                 provinceCode: { type: string, description: '省编码(GB/T 2260), 与市/区县需同时传' }
                 cityCode: { type: string, description: '市编码(GB/T 2260)' }
                 districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
-                address: { type: string }
+                address: { type: string, description: '详细地址, ≤255 字, 传 null 或空串清空' }
                 landline: { type: string, description: '门店固定电话' }
                 storePhoto: { type: string, description: '门店照片 URL' }
                 frontPhoto: { type: string, description: '前台照片 URL' }
@@ -2090,7 +2096,6 @@ components:
         storeName: { type: string, description: 门店名称 }
         phone: { type: string, description: 手机号 }
         password: { type: string, description: 6-18 位 }
-        smsCode: { type: string, description: 短信验证码, 当前为选填, 传了才校验, 待短信通道完善后改为必填 }
         provinceCode: { type: string, description: '省编码(GB/T 2260)' }
         cityCode: { type: string, description: '市编码(GB/T 2260)' }
         districtCode: { type: string, description: '区/县编码(GB/T 2260)' }
