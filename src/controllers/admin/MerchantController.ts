@@ -139,6 +139,35 @@ class MerchantController {
 
     return response.success(res, data, '门店信息已更新');
   };
+
+  /**
+   * 门店缴费/续费 (仅超级管理员)
+   * POST /admin/store/:storeId/pay
+   */
+  payStoreFee = async (req: AuthRequest, res: Response) => {
+    const storeId = Number(req.params.storeId);
+    if (!Number.isInteger(storeId) || storeId <= 0) {
+      return response.badRequest(res, '门店ID不合法');
+    }
+
+    const data = await MerchantService.payStoreFee(storeId, req.user!);
+    return response.success(res, data, '缴费成功, 门店已转为营业状态');
+  };
+
+  /**
+   * 修改门店状态 (仅超级管理员, 仅支持禁用/解除禁用)
+   * PUT /admin/store/:storeId/status
+   */
+  updateStoreStatus = async (req: AuthRequest, res: Response) => {
+    const storeId = Number(req.params.storeId);
+    if (!Number.isInteger(storeId) || storeId <= 0) {
+      return response.badRequest(res, '门店ID不合法');
+    }
+
+    const status = Number(req.body?.status);
+    const data = await MerchantService.updateStoreStatus(storeId, status, req.user!);
+    return response.success(res, data, status === 2 ? '门店已禁用' : '门店已解除禁用');
+  };
 }
 
 export default new MerchantController();

@@ -14,6 +14,7 @@ import { parseDateTime, parseRequiredDateTime } from '@/utils/datetime';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
 import { BizError } from '@/utils/error';
 import { JwtPayload } from '@/middlewares/auth';
+import { STORE_ACTIVE_STATUSES } from '@/constants/storeStatus';
 
 const ACTIVITY_STATUS_NAME: Record<number, string> = { 1: '启用', 2: '停用', 3: '已删除' };
 
@@ -310,7 +311,7 @@ class RechargeActivityService {
    */
   public async storeActivityList(storeId: number) {
     const store = await Store.findOne({
-      where: { id: storeId, status: 1 },
+      where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } },
       attributes: ['id'],
     });
     if (!store) throw new BizError(30005, '门店不存在');
@@ -547,7 +548,7 @@ class RechargeActivityService {
         throw new BizError(10002, '适用门店不可重复');
       }
       const storeCount = await Store.count({
-        where: { id: { [Op.in]: scopeStoreIds }, status: 1 },
+        where: { id: { [Op.in]: scopeStoreIds }, status: { [Op.in]: STORE_ACTIVE_STATUSES } },
       });
       if (storeCount !== scopeStoreIds.length) throw new BizError(30005, '门店不存在');
     }

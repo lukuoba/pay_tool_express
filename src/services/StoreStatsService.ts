@@ -1,10 +1,11 @@
-import { QueryTypes } from 'sequelize';
+import { QueryTypes, Op } from 'sequelize';
 import sequelize from '@/db';
 import Store from '@/models/Store';
 import MerchantMember from '@/models/MerchantMember';
 import { BizError } from '@/utils/error';
 import { CST_OFFSET_MS, formatDateTime, makeCstDate } from '@/utils/datetime';
 import { JwtPayload } from '@/middlewares/auth';
+import { STORE_ACTIVE_STATUSES } from '@/constants/storeStatus';
 
 export type MemberStatsRange = 'today' | 'yesterday' | 'last7' | 'last30';
 
@@ -98,7 +99,7 @@ class StoreStatsService {
         throw new BizError(10003, '无权查看全部门店汇总');
       }
     } else {
-      const found = await Store.findOne({ where: { id: resolvedStoreId, status: 1 } });
+      const found = await Store.findOne({ where: { id: resolvedStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
       if (!found) throw new BizError(30005, '门店不存在或已停业');
       storeName = found.storeName || '';
       targetStoreId = found.id;

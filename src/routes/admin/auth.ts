@@ -35,6 +35,8 @@ router.post('/merchant/open-store/sms-code', adminAuth, MerchantController.sendO
 router.post('/merchant/open-store', adminAuth, MerchantController.openStore);
 router.get('/merchant/list', adminAuth, MerchantController.getMerchantList);
 router.put('/store/:storeId', authenticate, superAdminAuth, MerchantController.updateStore);
+router.post('/store/:storeId/pay', authenticate, superAdminAuth, MerchantController.payStoreFee);
+router.put('/store/:storeId/status', authenticate, superAdminAuth, MerchantController.updateStoreStatus);
 
 /**
  *  轮播图相关

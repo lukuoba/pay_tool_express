@@ -13,6 +13,7 @@ import MerchantSalesperson from '@/models/MerchantSalesperson';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
 import { BizError } from '@/utils/error';
 import { JwtPayload } from '@/middlewares/auth';
+import { STORE_ACTIVE_STATUSES, isStoreActive, STORE_STATUS_BLOCK_MESSAGE } from '@/constants/storeStatus';
 
 const VERIFY_CODE_TTL_SECONDS = 120;
 const QR_BASE_URL = process.env.VERIFY_QR_BASE_URL || 'https://app.example.com/verify?code=';
@@ -111,7 +112,7 @@ class TimesCardService {
     // 按门店过滤: 该门店能用的次卡 = 仅本门店(2) + 指定该门店(3)
     const storeId = Number(query.storeId);
     if (Number.isInteger(storeId) && storeId > 0) {
-      const store = await Store.findOne({ where: { id: storeId, status: 1 }, attributes: ['id'] });
+      const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } }, attributes: ['id'] });
       if (!store) throw new BizError(30005, '门店不存在或已停业');
       const scopeConds: any[] = [{ scopeType: 2 }, { scopeType: 3, scopeStoreId: storeId }];
       where.storeId = store.id;
@@ -366,7 +367,9 @@ class TimesCardService {
     const verifyStoreId = await this.resolveVerifyStoreId(user, vc.storeId, storeId);
     const store = await Store.findOne({ where: { id: verifyStoreId } });
     if (!store) throw new BizError(30005, '门店不存在或不属于本门店');
-    if (store.status !== 1) throw new BizError(30006, '门店已停业, 无法核销');
+    if (!isStoreActive(store.status)) {
+      throw new BizError(30006, STORE_STATUS_BLOCK_MESSAGE[store.status] || '门店状态异常, 无法核销');
+    }
 
     const card = await MemberTimesCard.findByPk(vc.bizId);
     if (!card || card.storeId !== vc.storeId) throw new BizError(70009, '核销码无效或已过期');

@@ -17,6 +17,12 @@ import { genNo, NO_PREFIX } from '@/utils/genNo';
 import { CST_OFFSET_MS, makeCstDate } from '@/utils/datetime';
 import { BizError } from '@/utils/error';
 import { isValidPhone, isValidLandline, isValidImageUrl } from '@/utils/validate';
+import {
+  STORE_STATUS,
+  STORE_STATUS_NAME,
+  STORE_STATUS_LIST,
+  STORE_EXPIRING_DAYS,
+} from '@/constants/storeStatus';
 
 export interface StoreContactFields {
   landline?: string; // 门店固定电话
@@ -189,7 +195,7 @@ class MerchantService {
           storePhoto,
           frontPhoto,
           environmentPhoto,
-          status: 1,
+          status: STORE_STATUS.PENDING_PAYMENT, // 新建门店默认待缴费, 缴费后转为营业
           expiresAt: this.calcAnnualExpiry(),
           createdBy: operatorId,
         },
@@ -267,7 +273,7 @@ class MerchantService {
     const page = Math.max(1, params.page || 1);
     const pageSize = Math.min(100, Math.max(1, params.pageSize || 20));
 
-    if (status !== undefined && ![1, 2].includes(status)) {
+    if (status !== undefined && !STORE_STATUS_LIST.includes(status)) {
       throw new BizError(10002, '门店状态不合法');
     }
     if (ownerType !== undefined && ![1, 2].includes(ownerType)) {
@@ -351,7 +357,6 @@ class MerchantService {
       : [];
     const salespersonNameMap = new Map<number, string>(salespersons.map((u) => [u.id, u.realName]));
 
-    const STORE_STATUS_NAME: Record<number, string> = { 1: '正常', 2: '停业' };
     const OWNER_TYPE_NAME: Record<number, string> = { 1: '超管', 2: '代理商' };
 
     const list = rows.map((m) => ({
@@ -555,6 +560,110 @@ class MerchantService {
       status: store.status,
       expiresAt: store.expiresAt || null,
     };
+  }
+
+  /**
+   * 门店缴费/续费 (仅超级管理员)
+   * ------------------------------------------------------------------
+   * - 未过期: 从原到期日顺延一年 (再 +1 天, 与开店口径一致)
+   * - 已过期 / 待缴费: 从当前时间起算一年 (+1 天)
+   * - 缴费成功后将门店状态置为「营业(1)」
+   * - 「禁用(2)」门店不允许缴费, 需先解除禁用
+   */
+  public async payStoreFee(storeId: number, operator: OperatorContext) {
+    if (!Number.isInteger(storeId) || storeId <= 0) {
+      throw new BizError(10002, '门店ID不合法');
+    }
+    if (operator.principalType !== 'SUPER_ADMIN') {
+      throw new BizError(10003, '仅超级管理员可操作门店缴费');
+    }
+
+    const store = await Store.findOne({ where: { id: storeId, deletedAt: null as any } });
+    if (!store) {
+      throw new BizError(30005, '门店不存在');
+    }
+    if (store.status === STORE_STATUS.DISABLED) {
+      throw new BizError(10003, '门店已被禁用, 请先解除禁用再缴费');
+    }
+
+    const now = new Date();
+    const base = store.expiresAt && store.expiresAt.getTime() > now.getTime() ? store.expiresAt : now;
+    const cst = new Date(base.getTime() + CST_OFFSET_MS);
+    const newExpiry = makeCstDate(cst.getUTCFullYear() + 1, cst.getUTCMonth(), cst.getUTCDate() + 1);
+
+    await store.update({
+      expiresAt: newExpiry,
+      status: STORE_STATUS.OPEN,
+    });
+
+    return {
+      storeId: store.id,
+      storeName: store.storeName,
+      status: store.status,
+      statusName: STORE_STATUS_NAME[store.status] || '',
+      expiresAt: store.expiresAt,
+    };
+  }
+
+  /**
+   * 修改门店状态 (仅超级管理员)
+   * ------------------------------------------------------------------
+   * 仅允许手工设置「禁用(2)」与解除禁用:
+   * - status=2: 直接置为禁用
+   * - status=1: 解除禁用, 按到期时间自动判定为 营业(1) / 即将到期(4) / 暂停使用(5)
+   * 待缴费(3)、即将到期(4)、暂停使用(5) 由系统流转, 不允许手工设置
+   */
+  public async updateStoreStatus(storeId: number, status: number, operator: OperatorContext) {
+    if (!Number.isInteger(storeId) || storeId <= 0) {
+      throw new BizError(10002, '门店ID不合法');
+    }
+    if (operator.principalType !== 'SUPER_ADMIN') {
+      throw new BizError(10003, '仅超级管理员可修改门店状态');
+    }
+    if (![STORE_STATUS.OPEN, STORE_STATUS.DISABLED].includes(status as 1 | 2)) {
+      throw new BizError(10002, '仅支持设置为 1营业 或 2禁用');
+    }
+
+    const store = await Store.findOne({ where: { id: storeId, deletedAt: null as any } });
+    if (!store) {
+      throw new BizError(30005, '门店不存在');
+    }
+
+    if (status === STORE_STATUS.DISABLED) {
+      if (store.status === STORE_STATUS.DISABLED) {
+        throw new BizError(10002, '门店已是禁用状态');
+      }
+      await store.update({ status: STORE_STATUS.DISABLED });
+    } else {
+      if (store.status !== STORE_STATUS.DISABLED) {
+        throw new BizError(10002, '门店当前未处于禁用状态');
+      }
+      // 解除禁用: 按到期时间重新判定
+      await store.update({ status: this.resolveStatusByExpiry(store.expiresAt) });
+    }
+
+    return {
+      storeId: store.id,
+      storeName: store.storeName,
+      status: store.status,
+      statusName: STORE_STATUS_NAME[store.status] || '',
+      expiresAt: store.expiresAt || null,
+    };
+  }
+
+  /**
+   * 根据到期时间推算应处状态 (不含禁用/待缴费)
+   * - 已过期 → 5 暂停使用
+   * - 30 天内到期 → 4 即将到期
+   * - 其余 → 1 营业
+   */
+  public resolveStatusByExpiry(expiresAt?: Date | null): number {
+    if (!expiresAt) return STORE_STATUS.OPEN;
+    const now = Date.now();
+    const expiry = new Date(expiresAt).getTime();
+    if (expiry <= now) return STORE_STATUS.SUSPENDED;
+    if (expiry - now <= STORE_EXPIRING_DAYS * 24 * 3600 * 1000) return STORE_STATUS.EXPIRING;
+    return STORE_STATUS.OPEN;
   }
 
   /**

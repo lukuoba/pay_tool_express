@@ -16,6 +16,7 @@ import { parseDateTime, parseRequiredDateTime } from '@/utils/datetime';
 import { BizError } from '@/utils/error';
 import { isValidPhone } from '@/utils/validate';
 import { JwtPayload } from '@/middlewares/auth';
+import { STORE_ACTIVE_STATUSES, isStoreActive, STORE_STATUS_BLOCK_MESSAGE } from '@/constants/storeStatus';
 
 const VERIFY_CODE_TTL_SECONDS = 120;
 const QR_BASE_URL = process.env.VERIFY_QR_BASE_URL || 'https://app.example.com/coupon/verify?code=';
@@ -93,7 +94,7 @@ class CouponService {
     if (![2, 3].includes(scopeType)) throw new BizError(10002, '适用范围不合法');
     if (scopeType === 3) {
       if (!scopeStoreId) throw new BizError(10002, '请指定适用门店');
-      const store = await Store.findOne({ where: { id: scopeStoreId, status: 1 } });
+      const store = await Store.findOne({ where: { id: scopeStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
       if (!store) throw new BizError(30005, '门店不存在');
       if (store.id !== storeId) throw new BizError(10003, '适用门店必须为当前门店');
     } else {
@@ -627,7 +628,9 @@ class CouponService {
     const verifyStoreId = await this.resolveVerifyStoreId(user, vc.storeId, opts.storeId);
     const store = await Store.findOne({ where: { id: verifyStoreId } });
     if (!store) throw new BizError(30005, '门店不存在或不属于本商户');
-    if (store.status !== 1) throw new BizError(30006, '门店已停业, 无法核销');
+    if (!isStoreActive(store.status)) {
+      throw new BizError(30006, STORE_STATUS_BLOCK_MESSAGE[store.status] || '门店状态异常, 无法核销');
+    }
 
     const mc = await MemberCoupon.findByPk(vc.bizId);
     if (!mc || mc.storeId !== vc.storeId) throw new BizError(70009, '核销码无效或已过期');
@@ -738,7 +741,7 @@ class CouponService {
    * userId 可选: 登录用户按已领数量计算 canReceive
    */
   public async storeCouponList(storeId: number, query: { page?: number; pageSize?: number }, userId?: number) {
-    const store = await Store.findOne({ where: { id: storeId, status: 1 } });
+    const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
     if (!store) throw new BizError(30005, '门店不存在或已停业');
 
     const page = Math.max(1, Number(query.page) || 1);
@@ -822,7 +825,7 @@ class CouponService {
     if (coupon.startAt.getTime() > now.getTime()) throw new BizError(70020, '优惠券尚未开始领取');
     if (coupon.endAt && coupon.endAt.getTime() < now.getTime()) throw new BizError(70020, '优惠券领取已结束');
 
-    const store = await Store.findOne({ where: { id: storeId, status: 1 } });
+    const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
     if (!store) throw new BizError(30005, '门店不存在或不属于本商户');
 
     const headStoreId = coupon.storeId;
@@ -936,7 +939,7 @@ class CouponService {
     // 适用门店列表 (单店模型: 仅本店; scopeType=3 时为指定门店)
     const targetStoreId = mc.scopeType === 3 ? mc.scopeStoreId : mc.storeId;
     const stores = await Store.findAll({
-      where: { id: targetStoreId, status: 1 },
+      where: { id: targetStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } },
       attributes: ['id', 'storeName', 'address'],
     });
 

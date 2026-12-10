@@ -10,6 +10,7 @@ import { genNo } from '@/utils/genNo';
 import { parseDateTime } from '@/utils/datetime';
 import { BizError } from '@/utils/error';
 import { JwtPayload } from '@/middlewares/auth';
+import { STORE_ACTIVE_STATUSES } from '@/constants/storeStatus';
 
 export interface ProductImageInput {
   imageUrl: string;
@@ -100,7 +101,7 @@ class ProductService {
     if (![2, 3].includes(scopeType)) throw new BizError(10002, '适用范围不合法');
     if (scopeType === 3) {
       if (!scopeStoreId) throw new BizError(10002, '请指定适用门店');
-      const store = await Store.findOne({ where: { id: scopeStoreId, status: 1 } });
+      const store = await Store.findOne({ where: { id: scopeStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
       if (!store) throw new BizError(30005, '门店不存在');
       if (scopeStoreId !== storeId) throw new BizError(30005, '门店不存在或不属于本门店');
     } else {
@@ -184,7 +185,7 @@ class ProductService {
         if (scopeType === 3) {
           const sid = Number(body.scopeStoreId ?? product.scopeStoreId);
           if (!sid) throw new BizError(10002, '请指定适用门店');
-          const store = await Store.findOne({ where: { id: sid, status: 1 }, transaction: t });
+          const store = await Store.findOne({ where: { id: sid, status: { [Op.in]: STORE_ACTIVE_STATUSES } }, transaction: t });
           if (!store) throw new BizError(30005, '门店不存在');
           if (sid !== product.storeId) throw new BizError(30005, '门店不存在或不属于本门店');
           patch.scopeType = 3;
@@ -414,7 +415,7 @@ class ProductService {
    * 可见: 上架 + 活动时间窗内 + 适用范围含该门店 + 有库存
    */
   public async appStoreProductList(storeId: number, query: { page?: number; pageSize?: number; productType?: number }) {
-    const store = await Store.findOne({ where: { id: storeId, status: 1 } });
+    const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
     if (!store) throw new BizError(30005, '门店不存在或已停业');
 
     const page = Math.max(1, Number(query.page) || 1);
@@ -483,7 +484,7 @@ class ProductService {
     });
 
     // 适用门店列表: 单店模型下 仅本门店=本店; 指定门店=该门店
-    const storeWhere: Record<string, any> = { id: product.storeId, status: 1 };
+    const storeWhere: Record<string, any> = { id: product.storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } };
     if (product.scopeType === 3) storeWhere.id = product.scopeStoreId;
     const stores = await Store.findAll({ where: storeWhere, attributes: ['id', 'storeName', 'address'] });
 

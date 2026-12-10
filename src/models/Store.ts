@@ -17,7 +17,7 @@ export interface StoreAttributes {
   storePhoto?: string; // 门店照片URL
   frontPhoto?: string; // 前台照片URL
   environmentPhoto?: string; // 店内环境照片URL
-  status: number; // 1正常 2停业
+  status: number; // 1营业 2禁用 3待缴费 4即将到期 5暂停使用
   expiresAt?: Date; // 年费到期时间 (一年后的第二天 00:00:00 UTC+8), NULL=未设置
   deletedAt?: Date;
   createdBy: number;
@@ -69,7 +69,7 @@ Store.init(
     storePhoto: { type: DataTypes.STRING(512), comment: '门店照片URL' },
     frontPhoto: { type: DataTypes.STRING(512), comment: '前台照片URL' },
     environmentPhoto: { type: DataTypes.STRING(512), comment: '店内环境照片URL' },
-    status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1, comment: '1正常 2停业' },
+    status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 3, comment: '1营业 2禁用 3待缴费 4即将到期 5暂停使用' },
     expiresAt: { type: DataTypes.DATE, comment: '年费到期时间(一年后的第二天 00:00:00), NULL=未设置' },
     deletedAt: { type: DataTypes.DATE, comment: '软删除时间' },
     createdBy: { type: DataTypes.BIGINT.UNSIGNED, defaultValue: 0, comment: '创建者ID' },

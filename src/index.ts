@@ -5,6 +5,7 @@ import '@/models'; // Import models to ensure they are registered
 import router from '@/routes';
 import { errorHandler } from '@/middlewares/errorHandler';
 import { startLogCleanupJob } from '@/jobs/logCleanup';
+import { startStoreStatusJob } from '@/jobs/storeStatusJob';
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -36,6 +37,8 @@ app.get('/', (req: Request, res: Response) => {
       console.log(`Server is running at http://localhost:${port}`);
       // 数据库日志定时清理 (每日 03:00 UTC+8)
       startLogCleanupJob();
+      // 门店年费状态自动流转 (每日 00:10 UTC+8)
+      startStoreStatusJob();
     });
   } catch (error) {
     console.error('Unable to connect to the database:', error);

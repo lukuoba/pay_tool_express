@@ -14,6 +14,7 @@ import VerifyCode from '@/models/VerifyCode';
 import { genNo } from '@/utils/genNo';
 import { BizError } from '@/utils/error';
 import { isValidPhone } from '@/utils/validate';
+import { isStoreActive, STORE_STATUS_BLOCK_MESSAGE } from '@/constants/storeStatus';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'shop_tool_express_secret';
 const JWT_EXPIRES_IN: string = process.env.JWT_EXPIRES_IN || '30d';
@@ -75,7 +76,9 @@ class AppUserService {
       where: { id: storeId, deletedAt: { [Op.is]: null } } as any,
     });
     if (!store) throw new BizError(30005, '门店不存在');
-    if (store.status !== 1) throw new BizError(30006, '门店已停业');
+    if (!isStoreActive(store.status)) {
+      throw new BizError(30006, STORE_STATUS_BLOCK_MESSAGE[store.status] || '门店状态异常, 暂不可注册');
+    }
 
     return sequelize.transaction(async (t) => {
       const user = await AppUser.findByPk(userId, { lock: t.LOCK.UPDATE, transaction: t });

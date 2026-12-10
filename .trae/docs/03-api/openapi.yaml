@@ -361,7 +361,8 @@ paths:
       summary: 门店列表
       description: |
         超管看全部门店，代理商仅看自己归属/拓展的门店。
-        返回项包含 expiresAt（年费到期时间 YYYY-MM-DD HH:mm:ss；新建门店为开店日+1年+1天 00:00:00，历史门店可能为 null）。
+        返回项包含 expiresAt（年费到期时间 YYYY-MM-DD HH:mm:ss；新建门店为开店日+1年+1天 00:00:00，历史门店可能为 null）
+        与 status / statusName（1营业 2禁用 3待缴费 4即将到期 5暂停使用）。
       operationId: adminMerchantList
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -372,8 +373,8 @@ paths:
           schema: { type: string }
         - name: status
           in: query
-          description: 1正常 2冻结 3注销
-          schema: { type: integer, enum: [1, 2, 3] }
+          description: 门店状态 1营业 2禁用 3待缴费 4即将到期 5暂停使用
+          schema: { type: integer, enum: [1, 2, 3, 4, 5] }
         - name: ownerType
           in: query
           description: 归属者类型 1超管 2代理商
@@ -779,7 +780,8 @@ paths:
       description: |
         仅 SUPER_ADMIN 可调用，可编辑任意门店；门店老板/门店员工不可调用（原 PUT /admin/merchant/{storeId} 与 PUT /merchant/store/{storeId} 已下线合并至此）。
         合并后可编辑字段：门店名 / 联系人姓名 / 联系人电话 / 登录手机号 / 省市区 / 地址 / 固定电话 / 三张照片。
-        phone 为门店老板登录手机号，变更后密码自动重置为 123456 且 mustChangePwd=1；门店已注销(status=3)时拒绝修改。
+        phone 为门店老板登录手机号，变更后密码自动重置为 123456 且 mustChangePwd=1。
+        门店状态为 2禁用/3待缴费/5暂停使用 时仍可编辑基本信息（禁用/待缴费/暂停使用通过 3.2/3.3 接口恢复）。
       operationId: adminStoreUpdate
       parameters:
         - name: storeId
@@ -807,6 +809,62 @@ paths:
                 storePhoto: { type: string, description: '门店照片 URL' }
                 frontPhoto: { type: string, description: '前台照片 URL' }
                 environmentPhoto: { type: string, description: '店内环境照片 URL' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/store/{storeId}/pay:
+    post:
+      tags: [平台侧-门店]
+      summary: 门店缴费 / 续费（仅超级管理员）
+      description: |
+        为门店缴纳或续缴年费，成功后门店状态转为 1 营业。
+        续期规则：未过期从原到期日顺延一年（+1 天 00:00:00）；已过期或待缴费(3) 从当前时间起算一年（+1 天 00:00:00）。
+        状态为 2 禁用时不允许缴费，需先解除禁用。
+      operationId: adminStorePay
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+
+  /admin/store/{storeId}/status:
+    put:
+      tags: [平台侧-门店]
+      summary: 修改门店状态（仅超级管理员）
+      description: |
+        仅支持手工设置 2 禁用 或 1 解除禁用。
+        解除禁用时按到期时间自动判定：已过期→5 暂停使用，30 天内到期→4 即将到期，其余→1 营业。
+        待缴费(3)、即将到期(4)、暂停使用(5) 由系统与缴费驱动，不允许手工设置。
+      operationId: adminStoreStatusUpdate
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: integer
+                  enum: [1, 2]
+                  description: '1=解除禁用(按到期时间重算) 2=禁用'
       responses:
         '200':
           description: 成功
