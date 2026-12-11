@@ -1,14 +1,12 @@
 import { Op } from 'sequelize';
 import sequelize from '@/db';
 import RechargeActivity from '@/models/RechargeActivity';
-import RechargeActivityStore from '@/models/RechargeActivityStore';
 import RechargeActivityTier from '@/models/RechargeActivityTier';
 import RechargeActivityGiftCoupon from '@/models/RechargeActivityGiftCoupon';
 import RechargeActivityGiftTimesCard from '@/models/RechargeActivityGiftTimesCard';
 import Coupon from '@/models/Coupon';
 import Product from '@/models/Product';
 import Store from '@/models/Store';
-import MerchantSalesperson from '@/models/MerchantSalesperson';
 import MemberCardService from '@/services/MemberCardService';
 import { parseDateTime, parseRequiredDateTime } from '@/utils/datetime';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
@@ -39,8 +37,6 @@ export interface RechargeTierInput {
 export interface RechargeActivityBody {
   storeId?: number;
   activityName?: string;
-  scopeType?: number;
-  scopeStoreIds?: number[];
   startAt?: string | null;
   endAt?: string | Date | null;
   sort?: number;
@@ -57,8 +53,6 @@ interface NormalizedTier {
 
 interface NormalizedActivity {
   activityName: string;
-  scopeType: number;
-  scopeStoreIds: number[];
   startAt: Date | null;
   endAt: Date | null;
   sort: number;
@@ -77,11 +71,11 @@ interface TierView {
 class RechargeActivityService {
   /**
    * 创建并发布充值送活动
-   * 事务: INSERT 活动 → INSERT 适用门店/档位 → 按需 INSERT 赠券/赠次卡
+   * 事务: INSERT 活动 → INSERT 档位 → 按需 INSERT 赠券/赠次卡
    */
   public async create(user: JwtPayload, body: RechargeActivityBody) {
     this.assertManageRole(user);
-    const storeId = await this.resolveStoreId(user, body.storeId);
+    const storeId = this.resolveStoreId(user);
     await MemberCardService.assertExists(storeId, '充值活动');
     const data = await this.normalize(storeId, body);
 
@@ -91,7 +85,6 @@ class RechargeActivityService {
           activityNo: genNo(NO_PREFIX.RECHARGE_ACTIVITY),
           storeId,
           activityName: data.activityName,
-          scopeType: data.scopeType,
           startAt: data.startAt,
           endAt: data.endAt,
           sort: data.sort,
@@ -102,7 +95,6 @@ class RechargeActivityService {
         { transaction: t }
       );
 
-      await this.replaceActivityStores(activity.id, data.scopeStoreIds, t);
       await this.insertTiers(activity.id, data.tiers, t);
 
       return {
@@ -115,7 +107,7 @@ class RechargeActivityService {
   }
 
   /**
-   * 编辑活动 (整组替换适用门店、档位与赠品)
+   * 编辑活动 (整组替换档位与赠品)
    */
   public async update(user: JwtPayload, activityId: number, body: RechargeActivityBody) {
     this.assertManageRole(user);
@@ -126,8 +118,6 @@ class RechargeActivityService {
       await activity.update(
         {
           activityName: data.activityName,
-          scopeType: data.scopeType,
-          scopeStoreId: 0,
           startAt: data.startAt,
           endAt: data.endAt,
           sort: data.sort,
@@ -136,7 +126,6 @@ class RechargeActivityService {
         { transaction: t }
       );
 
-      await this.replaceActivityStores(activityId, data.scopeStoreIds, t);
       await RechargeActivityGiftCoupon.destroy({ where: { activityId }, transaction: t });
       await RechargeActivityGiftTimesCard.destroy({ where: { activityId }, transaction: t });
       await RechargeActivityTier.destroy({ where: { activityId }, transaction: t });
@@ -184,16 +173,7 @@ class RechargeActivityService {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(query.pageSize) || 10));
 
-    const where: any = {};
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      where.storeId = user.storeId;
-    } else if (user.principalType === 'SALESPERSON') {
-      const rels = await MerchantSalesperson.findAll({
-        where: { salespersonId: user.principalId, status: 1 },
-        attributes: ['storeId'],
-      });
-      where.storeId = { [Op.in]: rels.map((r) => r.storeId) };
-    }
+    const where: any = { storeId: user.storeId };
 
     const status = Number(query.status);
     if ([1, 2, 3].includes(status)) {
@@ -210,25 +190,10 @@ class RechargeActivityService {
       ];
     }
 
-    // 门店筛选: 仅返回在该门店可用的活动 (本门店活动 scopeType=2 / 指定门店含该门店 scopeType=3)
+    // 单店模型: 仅本门店活动
     const storeId = Number(query.storeId);
-    if (Number.isInteger(storeId) && storeId > 0) {
-      const store = await Store.findOne({
-        where: { id: storeId, deletedAt: { [Op.is]: null } } as any,
-      });
-      if (!store) throw new BizError(30005, '门店不存在');
-      if (user.principalType === 'MERCHANT_ADMIN' && store.id !== user.storeId) {
-        throw new BizError(10003, '无权查看该门店的活动');
-      }
-
-      const scopeRows = await RechargeActivityStore.findAll({
-        where: { storeId },
-        attributes: ['activityId'],
-      });
-      const scopedActivityIds = scopeRows.map((r) => r.activityId);
-      const scopeConds: any[] = [{ scopeType: 2 }];
-      scopeConds.push({ [Op.and]: [{ scopeType: 3 }, { id: { [Op.in]: scopedActivityIds } }] });
-      where[Op.and] = [{ [Op.or]: scopeConds }];
+    if (Number.isInteger(storeId) && storeId > 0 && storeId !== user.storeId) {
+      throw new BizError(10003, '无权查看该门店的活动');
     }
 
     const { rows, count } = await RechargeActivity.findAndCountAll({
@@ -239,10 +204,7 @@ class RechargeActivityService {
     });
 
     const activityIds = rows.map((r) => r.id);
-    const [tierMap, scopeStoreMap] = await Promise.all([
-      this.buildTierViews(activityIds),
-      this.buildScopeStoreMap(activityIds),
-    ]);
+    const tierMap = await this.buildTierViews(activityIds);
 
     return {
       total: count,
@@ -255,8 +217,6 @@ class RechargeActivityService {
           activityNo: a.activityNo,
           storeId: a.storeId,
           activityName: a.activityName,
-          scopeType: a.scopeType,
-          scopeStoreIds: scopeStoreMap.get(a.id) || [],
           startAt: a.startAt,
           endAt: a.endAt,
           status: a.status,
@@ -283,18 +243,13 @@ class RechargeActivityService {
   public async detail(user: JwtPayload, activityId: number) {
     this.assertManageRole(user);
     const activity = await this.getAndCheckPermission(user, activityId);
-    const [tierMap, scopeStoreMap] = await Promise.all([
-      this.buildTierViews([activity.id]),
-      this.buildScopeStoreMap([activity.id]),
-    ]);
+    const tierMap = await this.buildTierViews([activity.id]);
 
     return {
       activityId: activity.id,
       activityNo: activity.activityNo,
       storeId: activity.storeId,
       activityName: activity.activityName,
-      scopeType: activity.scopeType,
-      scopeStoreIds: scopeStoreMap.get(activity.id) || [],
       startAt: activity.startAt,
       endAt: activity.endAt,
       status: activity.status,
@@ -316,17 +271,7 @@ class RechargeActivityService {
     });
     if (!store) throw new BizError(30005, '门店不存在');
 
-    const scopedStores = await RechargeActivityStore.findAll({
-      where: { storeId },
-      attributes: ['activityId'],
-    });
-    const scopedActivityIds = scopedStores.map((row) => row.activityId);
-
     const now = new Date();
-    const scopeConds: any[] = [
-      { scopeType: 2 },
-      { [Op.and]: [{ scopeType: 3 }, { id: { [Op.in]: scopedActivityIds } }] },
-    ];
 
     const rows = await RechargeActivity.findAll({
       where: {
@@ -335,25 +280,19 @@ class RechargeActivityService {
         [Op.and]: [
           { [Op.or]: [{ startAt: null }, { startAt: { [Op.lte]: now } }] },
           { [Op.or]: [{ endAt: null }, { endAt: { [Op.gte]: now } }] },
-          { [Op.or]: scopeConds },
         ],
       } as any,
       order: [['sort', 'DESC'], ['id', 'DESC']],
     });
 
     const activityIds = rows.map((r) => r.id);
-    const [tierMap, scopeStoreMap] = await Promise.all([
-      this.buildTierViews(activityIds),
-      this.buildScopeStoreMap(activityIds),
-    ]);
+    const tierMap = await this.buildTierViews(activityIds);
 
     return {
       storeId: store.id,
       list: rows.map((a) => ({
         activityId: a.id,
         activityName: a.activityName,
-        scopeType: a.scopeType,
-        scopeStoreIds: scopeStoreMap.get(a.id) || [],
         startAt: a.startAt,
         endAt: a.endAt,
         tiers: (tierMap.get(a.id) || []).map((t) => ({
@@ -370,95 +309,17 @@ class RechargeActivityService {
 
   // ---------- 私有方法 ----------
 
-  /** 管理角色白名单: 仅超管与门店老板, 门店员工与代理商不可操作 */
+  /** 门店侧接口仅允许门店账号(门店老板/门店员工) */
   private assertManageRole(user: JwtPayload) {
-    if (user.principalType === 'SUPER_ADMIN') return;
-    if (user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1) return;
-    throw new BizError(10003, '无权限操作充值送活动');
+    if (user.principalType === 'MERCHANT_ADMIN') return;
+    throw new BizError(10003, '仅门店账号可操作充值送活动');
   }
 
-  /** 解析目标门店ID并校验数据权限 */
-  private async resolveStoreId(user: JwtPayload, bodyStoreId?: number): Promise<number> {
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      if (!user.storeId) throw new BizError(10002, '缺少门店信息');
-      return user.storeId;
-    }
-    const storeId = Number(bodyStoreId);
-    if (!storeId) throw new BizError(10002, '缺少门店ID');
-    return storeId;
-  }
-
-  /**
-   * 赠券 / 赠次卡项目 的适用范围 与 活动自身范围 必须有交集, 否则会出现"充了但无处核销"的配置
-   * 单店模型: 活动归属 storeId, scopeType=2 覆盖本门店, scopeType=3 覆盖 scopeStoreIds
-   * - 券 / 次卡 scopeType=2 (仅本门店): 活动覆盖门店必须含 storeId
-   * - 券 / 次卡 scopeType=3 (指定门店): 券 / 次卡覆盖的门店 必须在 活动覆盖门店内
-   */
-  private async assertGiftScopeOverlap(
-    storeId: number,
-    scopeType: number,
-    scopeStoreIds: number[],
-    tiers: { giftCoupons?: { couponId: number; quantity: number }[]; giftTimesCards?: { productId: number; quantity: number }[] }[]
-  ) {
-    // 活动覆盖的门店集合 (scopeType=2 仅本门店; 否则为指定门店)
-    const activityStoreIds: Set<number> =
-      scopeType === 2 ? new Set([storeId]) : new Set(scopeStoreIds);
-
-    // 收集所有 couponId / productId
-    const couponIds: number[] = [];
-    const productIds: number[] = [];
-    for (const tier of tiers) {
-      (tier.giftCoupons || []).forEach((g) => couponIds.push(g.couponId));
-      (tier.giftTimesCards || []).forEach((g) => productIds.push(g.productId));
-    }
-
-    // 批量查券的 scope
-    if (couponIds.length) {
-      const coupons = await Coupon.findAll({
-        where: { id: { [Op.in]: couponIds } },
-        attributes: ['id', 'couponName', 'scopeType', 'scopeStoreId'],
-      });
-      const couponMap = new Map(coupons.map((c) => [c.id, c]));
-      const couponNames = new Set<string>();
-      for (const id of couponIds) {
-        const c = couponMap.get(id);
-        if (!c) continue;
-        if (c.scopeType === 3) {
-          // 券指定门店: 必须落在活动覆盖门店内
-          if (!activityStoreIds.has(c.scopeStoreId)) couponNames.add(c.couponName);
-        } else {
-          // 券仅适用本门店, 活动覆盖门店必须含本门店
-          if (!activityStoreIds.has(storeId)) couponNames.add(c.couponName);
-        }
-      }
-      if (couponNames.size) {
-        throw new BizError(70014, `优惠券与活动适用门店无交集: ${[...couponNames].join('、')}`);
-      }
-    }
-
-    // 批量查次卡项目的 scope
-    if (productIds.length) {
-      const products = await Product.findAll({
-        where: { id: { [Op.in]: productIds } },
-        attributes: ['id', 'productName', 'scopeType', 'scopeStoreId'],
-      });
-      const productMap = new Map(products.map((p) => [p.id, p]));
-      const productNames = new Set<string>();
-
-      for (const id of productIds) {
-        const p = productMap.get(id);
-        if (!p) continue;
-        if (p.scopeType === 3) {
-          if (!activityStoreIds.has(p.scopeStoreId)) productNames.add(p.productName);
-        } else {
-          // 次卡项目仅适用本门店, 活动覆盖门店必须含本门店
-          if (!activityStoreIds.has(storeId)) productNames.add(p.productName);
-        }
-      }
-      if (productNames.size) {
-        throw new BizError(70015, `次卡项目与活动适用门店无交集: ${[...productNames].join('、')}`);
-      }
-    }
+  /** 门店ID固定取Token */
+  private resolveStoreId(user: JwtPayload): number {
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可操作充值送活动');
+    if (!user.storeId) throw new BizError(10002, '缺少门店信息');
+    return user.storeId;
   }
 
   /** 查询活动并校验数据权限 */
@@ -466,7 +327,8 @@ class RechargeActivityService {
     const activity = await RechargeActivity.findByPk(activityId);
     if (!activity || activity.status === 3) throw new BizError(70023, '活动不存在或已删除');
 
-    if (user.principalType === 'MERCHANT_ADMIN' && activity.storeId !== user.storeId) {
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可操作充值送活动');
+    if (activity.storeId !== user.storeId) {
       throw new BizError(30002, '无权操作其他门店数据');
     }
     return activity;
@@ -531,31 +393,6 @@ class RechargeActivityService {
       if (cnt !== productIds.length) throw new BizError(70013, '次卡项目不存在或不属于本门店');
     }
 
-    // 适用范围: scope_type=1 (全商户) 已废弃, 单店模型下坍缩为本店(2); 仅允许 2(本门店) / 3(指定门店)
-    const rawScopeType = Number(body.scopeType ?? 2);
-    const scopeType = rawScopeType === 1 ? 2 : rawScopeType;
-    if (![2, 3].includes(scopeType)) throw new BizError(10002, '适用范围不合法');
-    let scopeStoreIds: number[] = [];
-    if (scopeType === 3) {
-      if (!Array.isArray(body.scopeStoreIds) || !body.scopeStoreIds.length) {
-        throw new BizError(10002, '请指定适用门店');
-      }
-      scopeStoreIds = body.scopeStoreIds.map((id) => Number(id));
-      if (scopeStoreIds.some((id) => !Number.isInteger(id) || id <= 0)) {
-        throw new BizError(10002, '适用门店ID不合法');
-      }
-      if (new Set(scopeStoreIds).size !== scopeStoreIds.length) {
-        throw new BizError(10002, '适用门店不可重复');
-      }
-      const storeCount = await Store.count({
-        where: { id: { [Op.in]: scopeStoreIds }, status: { [Op.in]: STORE_ACTIVE_STATUSES } },
-      });
-      if (storeCount !== scopeStoreIds.length) throw new BizError(30005, '门店不存在');
-    }
-
-    // 赠券 / 赠次卡项目 与 活动适用范围 必须有交集, 否则用户充值后在活动覆盖门店无法核销
-    await this.assertGiftScopeOverlap(storeId, scopeType, scopeStoreIds, tiers);
-
     // 时间窗
     const startRaw = body.startAt;
     const endRaw = body.endAt;
@@ -575,8 +412,6 @@ class RechargeActivityService {
 
     return {
       activityName,
-      scopeType,
-      scopeStoreIds,
       startAt,
       endAt,
       sort: Number.isInteger(Number(body.sort)) ? Number(body.sort) : 0,
@@ -622,33 +457,6 @@ class RechargeActivityService {
       }
       return { productId, quantity };
     });
-  }
-
-  /** 整组替换活动适用门店 */
-  private async replaceActivityStores(activityId: number, storeIds: number[], t: any) {
-    await RechargeActivityStore.destroy({ where: { activityId }, transaction: t });
-    if (!storeIds.length) return;
-    await RechargeActivityStore.bulkCreate(
-      storeIds.map((storeId) => ({ activityId, storeId })),
-      { transaction: t }
-    );
-  }
-
-  /** 批量查询活动适用门店 */
-  private async buildScopeStoreMap(activityIds: number[]): Promise<Map<number, number[]>> {
-    const result = new Map<number, number[]>();
-    if (!activityIds.length) return result;
-
-    const rows = await RechargeActivityStore.findAll({
-      where: { activityId: { [Op.in]: activityIds } },
-      order: [['id', 'ASC']],
-    });
-    for (const row of rows) {
-      const storeIds = result.get(row.activityId) || [];
-      storeIds.push(Number(row.storeId));
-      result.set(row.activityId, storeIds);
-    }
-    return result;
   }
 
   /** 批量插入档位与赠品 */

@@ -877,6 +877,7 @@ paths:
   /merchant/product:
     post:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 创建项目
       operationId: merchantProductCreate
       requestBody:
@@ -896,6 +897,7 @@ paths:
   /merchant/product/list:
     get:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 项目列表
       operationId: merchantProductList
       parameters:
@@ -907,9 +909,6 @@ paths:
         - name: status
           in: query
           schema: { type: integer, description: '1=上架 2=下架 3=删除' }
-        - name: scopeType
-          in: query
-          schema: { type: integer, enum: [2, 3], description: '2=仅本门店 3=指定门店' }
         - name: keyword
           in: query
           schema: { type: string }
@@ -926,6 +925,7 @@ paths:
       - $ref: '#/components/parameters/ProductIdPath'
     get:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 项目详情
       operationId: merchantProductDetail
       responses:
@@ -937,6 +937,7 @@ paths:
                 $ref: '#/components/schemas/ApiResponse'
     put:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 编辑项目
       operationId: merchantProductUpdate
       requestBody:
@@ -954,6 +955,7 @@ paths:
                 $ref: '#/components/schemas/ApiResponse'
     delete:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 删除项目（软删除）
       operationId: merchantProductDelete
       responses:
@@ -967,6 +969,7 @@ paths:
   /merchant/product/{productId}/toggle-status:
     post:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 项目上/下架
       operationId: merchantProductToggleStatus
       parameters:
@@ -988,6 +991,7 @@ paths:
   /merchant/product/{productId}/stat:
     get:
       tags: [门店侧-项目]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 项目使用统计
       operationId: merchantProductStat
       parameters:
@@ -1013,6 +1017,7 @@ paths:
   /merchant/times-card/list:
     get:
       tags: [门店侧-次卡]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 本店次卡列表
       operationId: merchantTimesCardList
       parameters:
@@ -1038,6 +1043,7 @@ paths:
   /merchant/times-card/verify:
     post:
       tags: [门店侧-次卡]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 核销次卡（扫码/输入核销码）
       operationId: merchantTimesCardVerify
       parameters:
@@ -1059,6 +1065,7 @@ paths:
   /merchant/times-card/{cardId}/verify-code:
     post:
       tags: [门店侧-次卡]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 商家生成核销凭证
       operationId: merchantTimesCardVerifyCode
       parameters:
@@ -1084,6 +1091,7 @@ paths:
   /merchant/times-card/{cardId}/offline-refund:
     post:
       tags: [门店侧-次卡]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 次卡线下退款登记（仅登记，不触碰资金）
       operationId: merchantTimesCardOfflineRefund
       parameters:
@@ -1106,6 +1114,7 @@ paths:
   /merchant/coupon:
     post:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 创建优惠券
       operationId: merchantCouponCreate
       requestBody:
@@ -1125,6 +1134,7 @@ paths:
   /merchant/coupon/list:
     get:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 优惠券列表
       operationId: merchantCouponList
       parameters:
@@ -1150,6 +1160,7 @@ paths:
   /merchant/member-coupon/list:
     get:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 用户券列表
       operationId: merchantMemberCouponList
       parameters:
@@ -1175,6 +1186,7 @@ paths:
   /merchant/coupon/verify:
     post:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 核销优惠券
       operationId: merchantCouponVerify
       parameters:
@@ -1198,6 +1210,7 @@ paths:
       - $ref: '#/components/parameters/CouponIdPath'
     get:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 优惠券详情
       operationId: merchantCouponDetail
       responses:
@@ -1209,6 +1222,7 @@ paths:
                 $ref: '#/components/schemas/ApiResponse'
     put:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 编辑优惠券
       operationId: merchantCouponUpdate
       requestBody:
@@ -1226,6 +1240,7 @@ paths:
                 $ref: '#/components/schemas/ApiResponse'
     delete:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 删除优惠券
       operationId: merchantCouponDelete
       responses:
@@ -1239,6 +1254,7 @@ paths:
   /merchant/coupon/{couponId}/toggle-status:
     post:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 启用/停用优惠券
       operationId: merchantCouponToggleStatus
       parameters:
@@ -1260,6 +1276,7 @@ paths:
   /merchant/coupon/{couponId}/stat:
     get:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 优惠券统计
       operationId: merchantCouponStat
       parameters:
@@ -1275,6 +1292,7 @@ paths:
   /merchant/coupon/{couponId}/grant:
     post:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 后台发放优惠券
       operationId: merchantCouponGrant
       parameters:
@@ -1302,6 +1320,7 @@ paths:
   /merchant/coupon/{couponId}/void:
     post:
       tags: [门店侧-优惠券]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 批量作废未使用的券
       operationId: merchantCouponVoid
       parameters:
@@ -1326,6 +1345,7 @@ paths:
     post:
       tags: [门店侧-充值送]
       summary: 创建并发布充值送活动（多档位，赠券/赠次卡非必填）
+      description: 仅门店账号(门店老板/门店员工)可调用；超管与代理商返回403；门店ID固定取Token，无需传storeId
       operationId: merchantRechargeActivityCreate
       requestBody:
         content:
@@ -1344,6 +1364,7 @@ paths:
     get:
       tags: [门店侧-充值送]
       summary: 充值送活动列表
+      description: 仅门店账号可调用，仅返回本门店活动
       operationId: merchantRechargeActivityList
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -1366,6 +1387,7 @@ paths:
     get:
       tags: [门店侧-充值送]
       summary: 充值送活动详情
+      description: 仅门店账号可查看本门店活动
       operationId: merchantRechargeActivityDetail
       parameters:
         - $ref: '#/components/parameters/RechargeActivityIdPath'
@@ -1379,6 +1401,7 @@ paths:
     put:
       tags: [门店侧-充值送]
       summary: 编辑充值送活动（档位与赠品整组替换）
+      description: 仅门店账号可编辑本门店活动
       operationId: merchantRechargeActivityUpdate
       parameters:
         - $ref: '#/components/parameters/RechargeActivityIdPath'
@@ -1397,6 +1420,7 @@ paths:
     delete:
       tags: [门店侧-充值送]
       summary: 删除充值送活动（软删除）
+      description: 仅门店账号可删除本门店活动
       operationId: merchantRechargeActivityRemove
       parameters:
         - $ref: '#/components/parameters/RechargeActivityIdPath'
@@ -1412,6 +1436,7 @@ paths:
     post:
       tags: [门店侧-充值送]
       summary: 启用/停用充值送活动
+      description: 仅门店账号可启停本门店活动
       operationId: merchantRechargeActivityToggleStatus
       parameters:
         - $ref: '#/components/parameters/RechargeActivityIdPath'
@@ -1432,6 +1457,7 @@ paths:
   /merchant/times-card/sell:
     post:
       tags: [门店侧-次卡]
+      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
       summary: 门店现金售卡（无支付，录单发卡）
       operationId: merchantTimesCardSell
       parameters:
@@ -2303,22 +2329,17 @@ components:
         price: { type: integer, format: int64, description: 售价，单位分 }
         validDays: { type: integer, description: 有效期天数，不传=不限期 }
         timesCount: { type: integer, minimum: 0, description: 次卡总次数，productType=2 必填，0=不限次 }
-        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
-        scopeStoreId: { type: integer, format: int64 }
         startAt: { type: string, format: date-time }
         endAt: { type: string, format: date-time }
         stock: { type: integer, description: 库存，-1=不限量 }
         purchaseLimit: { type: integer, description: 每人限购，0=不限 }
         description: { type: string }
-        images:
+        coverImage: { type: string, description: 封面图URL，必填，有且仅有1张，≤512字符 }
+        detailImages:
           type: array
-          description: 图片列表；productType=1 必填且至少 1 张，productType=2(次卡) 可选
+          description: 详情图URL列表，非必填，最多9张
           maxItems: 9
-          items:
-            type: object
-            properties:
-              imageUrl: { type: string }
-              isCover: { type: integer }
+          items: { type: string }
 
     TimesCardVerifyRequest:
       type: object
@@ -2347,8 +2368,6 @@ components:
         discountRate: { type: integer, description: 折扣券必填，万分比 }
         maxDiscount: { type: integer, format: int64, description: 折扣封顶，单位分 }
         thresholdAmount: { type: integer, format: int64, description: 使用门槛，单位分 }
-        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
-        scopeStoreId: { type: integer, format: int64 }
         applyScope: { type: integer, description: '1=全部项目 2=指定项目' }
         productIds:
           type: array
@@ -2374,13 +2393,6 @@ components:
       required: [activityName, tiers]
       properties:
         activityName: { type: string, maxLength: 15, description: '活动标题, 1~15字' }
-        scopeType: { type: integer, enum: [2, 3], default: 2, description: '2=仅本门店(默认) 3=指定门店' }
-        scopeStoreIds:
-          type: array
-          description: 'scopeType=3 时必填且至少1个; 本门店有效门店ID, 不可重复'
-          minItems: 1
-          uniqueItems: true
-          items: { type: integer, format: int64 }
         startAt: { type: string, nullable: true, description: '与 endAt 同时为空=无限制' }
         endAt: { type: string, nullable: true, description: '与 startAt 同时为空=无限制' }
         sort: { type: integer, default: 0 }

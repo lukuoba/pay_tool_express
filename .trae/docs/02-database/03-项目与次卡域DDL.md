@@ -13,15 +13,16 @@ scope: product/product_image/member_times_card/times_card_flow/verify_code
 
 | 值 | 编码 | 含义 | 谁能创建 | 可用门店 |
 |---|---|---|---|---|
-| 2 | HEAD_ONLY | 仅本门店（**默认值**） | 门店管理员（强制） / 平台账号（超管 / 代理商） | 本门店 |
-| 3 | SINGLE_STORE | 指定门店 | 平台账号（超管 / 代理商） | 仅 scope_store_id 指向的门店 |
+| 2 | HEAD_ONLY | 仅本门店（**默认值**） | 门店老板 / 门店员工（门店侧接口强制） | 本门店 |
+| 3 | SINGLE_STORE | 指定门店 | 历史数据及后续平台专用接口；当前门店侧接口不可创建 | 仅 scope_store_id 指向的门店 |
 
 > 旧前端若传 `1`（原 ALL_STORE 枚举，已废除），后端静默归一化为 `2`；`1` 已不是有效枚举值。
 
 **核心业务约束**
 - 项目上架: `scope_type=2` 核销门店 = 项目所属门店；`scope_type=3` 核销门店 = `scope_store_id`
 - 门店管理员（MERCHANT_ADMIN）创建项目时: **后端强制** `scope_type=2` 且 `scope_store_id=0`，忽略客户端传参（防伪造）
-- 平台账号（超管 / 代理商）可选 2 或 3；选 3 时 `scope_store_id` 必须等于项目所属门店（单店模型），否则报错
+- 门店侧项目与次卡相关接口仅允许 MERCHANT_ADMIN（门店老板/门店员工）调用；SUPER_ADMIN、SALESPERSON 均返回 403，平台管理需求后续单独提供接口
+- 历史 `scope_type=3` 数据仍按快照正常查询与核销，不因权限调整失效
 
 ---
 

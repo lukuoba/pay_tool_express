@@ -9,7 +9,6 @@ import Product from '@/models/Product';
 import ProductImage from '@/models/ProductImage';
 import Store from '@/models/Store';
 import AppUser from '@/models/AppUser';
-import MerchantSalesperson from '@/models/MerchantSalesperson';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
 import { BizError } from '@/utils/error';
 import { JwtPayload } from '@/middlewares/auth';
@@ -56,8 +55,6 @@ class TimesCardService {
         productId: product.id,
         productName: product.productName,
         productImage: cover?.imageUrl,
-        scopeType: product.scopeType,
-        scopeStoreId: product.scopeStoreId,
         totalTimes: product.timesCount,
         usedTimes: 0,
         remainTimes: product.timesCount,
@@ -100,7 +97,7 @@ class TimesCardService {
 
   /**
    * C端: 我的次卡列表 (强制本人)
-   * 可选 storeId: 只返回该门店可核销的次卡 (按 scope_type 判定)
+   * 可选 storeId: 只返回该门店的次卡
    */
   public async myList(user: JwtPayload, query: { status?: number; page?: number; pageSize?: number; storeId?: number }) {
     const page = Math.max(1, Number(query.page) || 1);
@@ -109,14 +106,12 @@ class TimesCardService {
     const where: Record<string, any> = { userId: user.principalId };
     if (query.status) where.status = query.status;
 
-    // 按门店过滤: 该门店能用的次卡 = 仅本门店(2) + 指定该门店(3)
+    // 单店模型: 次卡仅归属购买门店
     const storeId = Number(query.storeId);
     if (Number.isInteger(storeId) && storeId > 0) {
       const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } }, attributes: ['id'] });
       if (!store) throw new BizError(30005, '门店不存在或已停业');
-      const scopeConds: any[] = [{ scopeType: 2 }, { scopeType: 3, scopeStoreId: storeId }];
       where.storeId = store.id;
-      (where as any)[Op.or] = scopeConds;
     }
 
     const { rows, count } = await MemberTimesCard.findAndCountAll({
@@ -126,7 +121,7 @@ class TimesCardService {
       offset: (page - 1) * pageSize,
     });
 
-    const storeIds = [...new Set([...rows.map((c) => c.storeId), ...rows.filter((c) => c.scopeType === 3).map((c) => c.scopeStoreId)])];
+    const storeIds = [...new Set(rows.map((c) => c.storeId))];
     const stores = storeIds.length
       ? await Store.findAll({ where: { id: { [Op.in]: storeIds } }, attributes: ['id', 'storeName'] })
       : [];
@@ -150,7 +145,6 @@ class TimesCardService {
         expireDesc: c.expireAt ? `剩余 ${Math.max(0, Math.ceil((c.expireAt.getTime() - now) / 86400_000))} 天` : '不限期',
         status: c.status,
         statusName: CARD_STATUS_NAME[c.status],
-        availableStoreNames: this.availableStoreNames(c, storeMap),
       })),
     };
   }
@@ -160,7 +154,7 @@ class TimesCardService {
    */
   public async myDetail(user: JwtPayload, cardId: number) {
     const card = await this.getOwnedCard(user.principalId, cardId);
-    const storeIds = [...new Set([card.storeId, card.scopeStoreId].filter((id) => id > 0))];
+    const storeIds = [card.storeId];
     const stores = await Store.findAll({ where: { id: { [Op.in]: storeIds } }, attributes: ['id', 'storeName'] });
     const storeMap = new Map(stores.map((s) => [s.id, s.storeName]));
 
@@ -171,7 +165,6 @@ class TimesCardService {
       productName: card.productName,
       coverImage: card.productImage || null,
       storeName: storeMap.get(card.storeId) || '',
-      scopeType: card.scopeType,
       totalTimes: card.totalTimes,
       usedTimes: card.usedTimes,
       remainTimes: card.remainTimes,
@@ -179,7 +172,6 @@ class TimesCardService {
       expireAt: card.expireAt,
       status: card.status,
       statusName: CARD_STATUS_NAME[card.status],
-      availableStoreNames: this.availableStoreNames(card, storeMap),
       createdAt: card.createdAt,
     };
   }
@@ -272,17 +264,9 @@ class TimesCardService {
     if (query.status) where.status = query.status;
     if (query.productId) where.productId = query.productId;
 
-    // 数据权限
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      where.storeId = user.storeId;
-      if (user.storeId > 0) where.storeId = user.storeId;
-    } else if (user.principalType === 'SALESPERSON') {
-      const rels = await MerchantSalesperson.findAll({
-        where: { salespersonId: user.principalId, status: 1 },
-        attributes: ['storeId'],
-      });
-      where.storeId = { [Op.in]: rels.map((r) => r.storeId) };
-    }
+    // 数据权限: 仅门店账号查询本店次卡
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可查询次卡');
+    where.storeId = user.storeId;
 
     // 门店筛选: 按购卡门店过滤; 门店管理员只能查本店
     const storeId = Number(query.storeId);
@@ -470,9 +454,9 @@ class TimesCardService {
     cardId: number,
     body: { refundAmount: number; refundMethod: number; operatorName?: string; remark?: string }
   ) {
-    // 仅商户总管理员
-    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1 && user.storeId === 0;
-    if (!isOwner) throw new BizError(10003, '仅商户总管理员可登记线下退款');
+    // 仅门店老板
+    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1;
+    if (!isOwner) throw new BizError(10003, '仅门店老板可登记线下退款');
 
     if (!body.refundAmount || body.refundAmount < 0) throw new BizError(10002, '退款金额不合法');
     if (![1, 2, 3].includes(body.refundMethod)) throw new BizError(10002, '退款方式不合法');
@@ -575,45 +559,24 @@ class TimesCardService {
     if (card.totalTimes > 0 && card.remainTimes <= 0) throw new BizError(70003, '次卡剩余次数不足');
   }
 
-  /** 商户侧卡数据权限: 商户管理员仅本商户, 门店管理员仅本店购买的卡 */
+  /** 门店侧卡数据权限: 仅本门店账号可操作 */
   private assertMerchantCardPermission(user: JwtPayload, card: MemberTimesCard) {
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      if (card.storeId !== user.storeId) throw new BizError(30002, '无权操作其他门店数据');
-    } else if (user.principalType !== 'SUPER_ADMIN' && user.principalType !== 'SALESPERSON') {
-      throw new BizError(10003, '无权限操作');
-    }
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可操作次卡');
+    if (card.storeId !== user.storeId) throw new BizError(30002, '无权操作其他门店数据');
   }
 
   /**
-   * 适用范围判定 (卡内快照)
-   * 2 仅本门店 → 核销门店=卡所属门店; 3 指定门店 → 核销门店=快照门店
+   * 可用性判定: 次卡仅可在归属门店核销
    */
   private isCardAvailable(card: MemberTimesCard, verifyStoreId: number): boolean {
-    switch (card.scopeType) {
-      case 2: return verifyStoreId === card.storeId;
-      case 3: return verifyStoreId === card.scopeStoreId;
-      default: return false;
-    }
-  }
-
-  /** 卡的适用门店名称 (用于C端展示); 单店模型下门店即主体 */
-  private availableStoreNames(card: MemberTimesCard, storeMap: Map<number, string>): string[] {
-    const targetId = card.scopeType === 3 ? card.scopeStoreId : card.storeId;
-    const n = storeMap.get(targetId);
-    return n ? [n] : [];
+    return verifyStoreId === card.storeId;
   }
 
   /** 解析核销门店: 核销必须在资源(次卡)所属门店; 门店管理员强制本店 */
-  private async resolveVerifyStoreId(user: JwtPayload, resourceStoreId: number, clientStoreId?: number): Promise<number> {
-    if (user.principalType === 'MERCHANT_ADMIN' && user.storeId > 0) {
-      if (user.storeId !== resourceStoreId) throw new BizError(30005, '核销门店与次卡归属不一致');
-      return user.storeId;
-    }
-    if (clientStoreId) {
-      if (clientStoreId !== resourceStoreId) throw new BizError(30005, '核销门店与次卡归属不一致');
-      return clientStoreId;
-    }
-    return resourceStoreId;
+  private async resolveVerifyStoreId(user: JwtPayload, resourceStoreId: number, _clientStoreId?: number): Promise<number> {
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可核销次卡');
+    if (user.storeId !== resourceStoreId) throw new BizError(30005, '核销门店与次卡归属不一致');
+    return user.storeId;
   }
 
   /** 生成一次性核销凭证: 同卡旧有效码置失效 */

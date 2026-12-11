@@ -9,7 +9,6 @@ import VerifyCode from '@/models/VerifyCode';
 import Product from '@/models/Product';
 import Store from '@/models/Store';
 import AppUser from '@/models/AppUser';
-import MerchantSalesperson from '@/models/MerchantSalesperson';
 import MemberCardService from '@/services/MemberCardService';
 import { genNo, NO_PREFIX } from '@/utils/genNo';
 import { parseDateTime, parseRequiredDateTime } from '@/utils/datetime';
@@ -33,8 +32,6 @@ export interface CouponBody {
   discountRate?: number;
   maxDiscount?: number;
   thresholdAmount?: number;
-  scopeType?: number;
-  scopeStoreId?: number;
   applyScope?: number;
   productIds?: number[];
   issueType?: number;
@@ -47,7 +44,6 @@ export interface CouponBody {
   startAt?: string | Date;
   endAt?: string | Date | null;
   description?: string;
-  storeId?: number; // 平台账号创建时必传
 }
 
 class CouponService {
@@ -80,26 +76,8 @@ class CouponService {
     if (thresholdAmount < 0 || maxDiscount < 0) throw new BizError(10002, '金额参数不合法');
     if (![1, 2].includes(applyScope)) throw new BizError(10002, '适用项目范围不合法');
 
-    const storeId = await this.resolveStoreId(user, body.storeId);
+    const storeId = this.resolveStoreId(user);
     await MemberCardService.assertExists(storeId, '优惠券活动');
-
-    // 适用范围: 门店管理员强制仅本店, 忽略客户端传参
-    let scopeType = body.scopeType ?? 2;
-    if (scopeType === 1) scopeType = 2; // 兼容旧前端入参
-    let scopeStoreId = body.scopeStoreId ?? 0;
-    if (user.principalType === 'MERCHANT_ADMIN' && user.storeId > 0) {
-      scopeType = 2;
-      scopeStoreId = 0;
-    }
-    if (![2, 3].includes(scopeType)) throw new BizError(10002, '适用范围不合法');
-    if (scopeType === 3) {
-      if (!scopeStoreId) throw new BizError(10002, '请指定适用门店');
-      const store = await Store.findOne({ where: { id: scopeStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
-      if (!store) throw new BizError(30005, '门店不存在');
-      if (store.id !== storeId) throw new BizError(10003, '适用门店必须为当前门店');
-    } else {
-      scopeStoreId = 0;
-    }
 
     // 指定项目校验: 属于本商户且未删除
     const productIds = [...new Set((body.productIds || []).map(Number).filter(Boolean))];
@@ -141,8 +119,6 @@ class CouponService {
         {
           couponNo: genNo(NO_PREFIX.COUPON),
           storeId,
-          scopeType,
-          scopeStoreId,
           couponName: body.couponName!.trim(),
           couponType,
           faceValue,
@@ -181,8 +157,6 @@ class CouponService {
         couponType: coupon.couponType,
         faceValue: coupon.faceValue,
         thresholdAmount: coupon.thresholdAmount,
-        scopeType: coupon.scopeType,
-        scopeStoreId: coupon.scopeStoreId,
         validType: coupon.validType,
         validStartAt: coupon.validStartAt,
         validEndAt: coupon.validEndAt,
@@ -245,14 +219,12 @@ class CouponService {
   }
 
   /**
-   * 删除优惠券 (软删除) - 仅 MERCHANT_OWNER / SUPER_ADMIN
+   * 删除优惠券 (软删除) - 仅门店老板
    * 已领出的券不受影响
    */
   public async remove(user: JwtPayload, couponId: number) {
-    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1 && user.storeId === 0;
-    if (user.principalType !== 'SUPER_ADMIN' && !isOwner) {
-      throw new BizError(10003, '仅商户总管理员可删除优惠券');
-    }
+    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1;
+    if (!isOwner) throw new BizError(10003, '仅门店老板可删除优惠券');
     const coupon = await this.getAndCheckPermission(user, couponId);
     if (coupon.status === 3) return;
     await coupon.update({ status: 3 });
@@ -262,7 +234,7 @@ class CouponService {
    * 券列表 (商户侧, 自动注入数据权限)
    */
   public async list(user: JwtPayload, query: {
-    page?: number; pageSize?: number; status?: number; couponType?: number; scopeType?: number; keyword?: string; storeId?: number;
+    page?: number; pageSize?: number; status?: number; couponType?: number; keyword?: string; storeId?: number;
   }) {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 10));
@@ -270,28 +242,14 @@ class CouponService {
     const where: Record<string, any> = { status: { [Op.ne]: 3 } };
     if (query.status) where.status = query.status;
     if (query.couponType) where.couponType = query.couponType;
-    if (query.scopeType) where.scopeType = query.scopeType;
     if (query.keyword) where.couponName = { [Op.like]: `%${query.keyword}%` };
 
     Object.assign(where, await this.scopeWhere(user));
 
-    // 门店筛选: 仅返回在该门店可用的券 (仅本门店 2 / 指定该门店 3)
+    // 单店模型: 数据仅归属本门店
     const storeId = Number(query.storeId);
-    if (Number.isInteger(storeId) && storeId > 0) {
-      const store = await Store.findOne({
-        where: { id: storeId, deletedAt: { [Op.is]: null } } as any,
-        attributes: ['id'],
-      });
-      if (!store) throw new BizError(30005, '门店不存在');
-      if (user.principalType === 'MERCHANT_ADMIN') {
-        if (user.storeId > 0 && user.storeId !== storeId) throw new BizError(10003, '无权查看该门店的优惠券');
-      }
-
-      const scopeConds: any[] = [
-        { scopeType: 2 },
-        { [Op.and]: [{ scopeType: 3 }, { scopeStoreId: storeId }] },
-      ];
-      Object.assign(where, { [Op.and]: [{ [Op.or]: scopeConds }] });
+    if (Number.isInteger(storeId) && storeId > 0 && storeId !== user.storeId) {
+      throw new BizError(10003, '无权查看该门店的优惠券');
     }
 
     const { rows, count } = await Coupon.findAndCountAll({
@@ -315,8 +273,6 @@ class CouponService {
         faceValueDesc: this.faceValueDesc(c),
         thresholdAmount: c.thresholdAmount,
         thresholdDesc: c.thresholdAmount > 0 ? `满${(c.thresholdAmount / 100).toFixed(2)}元可用` : '无门槛',
-        scopeType: c.scopeType,
-        scopeTypeName: SCOPE_TYPE_NAME[c.scopeType],
         totalCount: c.totalCount,
         receivedCount: c.receivedCount,
         usedCount: c.usedCount,
@@ -351,9 +307,6 @@ class CouponService {
       discountRate: coupon.discountRate,
       maxDiscount: coupon.maxDiscount,
       thresholdAmount: coupon.thresholdAmount,
-      scopeType: coupon.scopeType,
-      scopeTypeName: SCOPE_TYPE_NAME[coupon.scopeType],
-      scopeStoreId: coupon.scopeStoreId,
       applyScope: coupon.applyScope,
       productIds,
       issueType: coupon.issueType,
@@ -375,16 +328,14 @@ class CouponService {
   }
 
   /**
-   * 后台发放优惠券 - MERCHANT_OWNER / MERCHANT_SUB_ADMIN / SUPER_ADMIN
+   * 后台发放优惠券 - 门店老板 / 门店员工
    * 事务: 校验发行量 → received_count+N 原子更新 → 批量写用户券(快照)
    */
   public async grant(user: JwtPayload, couponId: number, body: {
     userPhones?: string[]; userIds?: number[]; grantCount?: number; source?: number;
   }) {
-    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1 && user.storeId === 0;
-    const isSubAdmin = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 0 && user.storeId === 0;
-    if (user.principalType !== 'SUPER_ADMIN' && !isOwner && !isSubAdmin) {
-      throw new BizError(10003, '仅商户总管理员/子管理员可发放优惠券');
+    if (user.principalType !== 'MERCHANT_ADMIN') {
+      throw new BizError(10003, '仅门店账号可发放优惠券');
     }
 
     const coupon = await this.getAndCheckPermission(user, couponId);
@@ -453,12 +404,12 @@ class CouponService {
   }
 
   /**
-   * 批量作废未使用券 - 仅 MERCHANT_OWNER
+   * 批量作废未使用券 - 仅门店老板
    * 只作废 status=1 的券, 已使用/已过期不处理
    */
   public async voidUnused(user: JwtPayload, couponId: number, _reason?: string) {
-    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1 && user.storeId === 0;
-    if (!isOwner) throw new BizError(10003, '仅商户总管理员可批量作废');
+    const isOwner = user.principalType === 'MERCHANT_ADMIN' && user.isOwner === 1;
+    if (!isOwner) throw new BizError(10003, '仅门店老板可批量作废');
 
     const coupon = await this.getAndCheckPermission(user, couponId);
 
@@ -542,24 +493,9 @@ class CouponService {
     if (query.status) where.status = query.status;
     if (query.couponId) where.couponId = query.couponId;
 
-    // 数据权限
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      where.storeId = user.storeId;
-      if (user.storeId > 0) {
-        // 门店管理员仅看本店范围内可用券 (仅本门店 2 / 指定本店 3)
-        const orConds: any[] = [
-          { scopeType: 2 },
-          { [Op.and]: [{ scopeType: 3 }, { scopeStoreId: user.storeId }] },
-        ];
-        where[Op.or] = orConds;
-      }
-    } else if (user.principalType === 'SALESPERSON') {
-      const rels = await MerchantSalesperson.findAll({
-        where: { salespersonId: user.principalId, status: 1 },
-        attributes: ['storeId'],
-      });
-      where.storeId = { [Op.in]: rels.map((r) => r.storeId) };
-    }
+    // 数据权限: 仅门店账号查询本店用户券
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可查询用户券');
+    where.storeId = user.storeId;
 
     if (query.keyword) {
       const users = await AppUser.findAll({
@@ -594,8 +530,6 @@ class CouponService {
         couponType: mc.couponType,
         faceValue: mc.faceValue,
         thresholdAmount: mc.thresholdAmount,
-        scopeType: mc.scopeType,
-        scopeTypeName: SCOPE_TYPE_NAME[mc.scopeType],
         validStartAt: mc.validStartAt,
         validEndAt: mc.validEndAt,
         status: mc.status,
@@ -636,8 +570,8 @@ class CouponService {
     if (!mc || mc.storeId !== vc.storeId) throw new BizError(70009, '核销码无效或已过期');
     this.assertUserCouponUsable(mc);
 
-    const headStoreId = mc.storeId;
-    if (!this.isScopeAvailable(mc.scopeType, mc.scopeStoreId, verifyStoreId, headStoreId)) {
+    // 单店模型: 券仅可在归属门店核销
+    if (mc.storeId !== verifyStoreId) {
       throw new BizError(70019, '该优惠券不适用于当前门店');
     }
 
@@ -756,12 +690,6 @@ class CouponService {
       [Op.and]: [
         { [Op.or]: [{ endAt: null }, { endAt: { [Op.gt]: now } }] },
         { [Op.or]: [{ totalCount: -1 }, sequelize.literal('received_count < total_count')] },
-        {
-          [Op.or]: [
-            { scopeType: 2 },
-            { [Op.and]: [{ scopeType: 3 }, { scopeStoreId: storeId }] },
-          ],
-        },
       ],
     };
 
@@ -828,8 +756,8 @@ class CouponService {
     const store = await Store.findOne({ where: { id: storeId, status: { [Op.in]: STORE_ACTIVE_STATUSES } } });
     if (!store) throw new BizError(30005, '门店不存在或不属于本商户');
 
-    const headStoreId = coupon.storeId;
-    if (!this.isScopeAvailable(coupon.scopeType, coupon.scopeStoreId, storeId, headStoreId)) {
+    // 单店模型: 券仅归属于创建门店
+    if (coupon.storeId !== storeId) {
       throw new BizError(70019, '该优惠券不适用于当前门店');
     }
 
@@ -913,8 +841,6 @@ class CouponService {
         discountRate: mc.discountRate,
         thresholdAmount: mc.thresholdAmount,
         storeName: storeMap.get(mc.storeId) || '',
-        scopeType: mc.scopeType,
-        scopeTypeName: SCOPE_TYPE_NAME[mc.scopeType],
         validStartAt: mc.validStartAt,
         validEndAt: mc.validEndAt,
         validDesc: mc.status === 1 ? `剩余 ${Math.max(0, Math.ceil((mc.validEndAt.getTime() - now) / 86400_000))} 天` : USER_COUPON_STATUS_NAME[mc.status],
@@ -926,7 +852,7 @@ class CouponService {
   }
 
   /**
-   * C端: 我的券详情 (含使用说明/适用门店/关联项目)
+   * C端: 我的券详情 (含使用说明/所属门店/关联项目)
    */
   public async myDetail(user: JwtPayload, userCouponId: number) {
     const mc = await this.getOwnedUserCoupon(user.principalId, userCouponId);
@@ -935,13 +861,6 @@ class CouponService {
       Store.findByPk(mc.storeId, { attributes: ['id', 'storeName'] }),
       Coupon.findByPk(mc.couponId, { attributes: ['id', 'description'] }),
     ]);
-
-    // 适用门店列表 (单店模型: 仅本店; scopeType=3 时为指定门店)
-    const targetStoreId = mc.scopeType === 3 ? mc.scopeStoreId : mc.storeId;
-    const stores = await Store.findAll({
-      where: { id: targetStoreId, status: { [Op.in]: STORE_ACTIVE_STATUSES } },
-      attributes: ['id', 'storeName', 'address'],
-    });
 
     // 关联项目列表
     let products: { productId: number; productName: string }[] = [];
@@ -967,14 +886,11 @@ class CouponService {
       maxDiscount: mc.maxDiscount,
       thresholdAmount: mc.thresholdAmount,
       storeName: store?.storeName || '',
-      scopeType: mc.scopeType,
-      scopeTypeName: SCOPE_TYPE_NAME[mc.scopeType],
       validStartAt: mc.validStartAt,
       validEndAt: mc.validEndAt,
       status: mc.status,
       statusName: USER_COUPON_STATUS_NAME[mc.status],
       description: coupon?.description || '',
-      availableStores: stores.map((s) => ({ storeId: s.id, storeName: s.storeName, address: s.address })),
       products,
       receivedAt: mc.receivedAt,
       usedAt: mc.usedAt,
@@ -989,15 +905,11 @@ class CouponService {
     const mc = await this.getOwnedUserCoupon(user.principalId, userCouponId);
     this.assertUserCouponUsable(mc);
 
-    // 若传 storeId 则提前校验适用范围
+    // 若传 storeId 则提前校验: 券仅可在归属门店核销
     if (storeId) {
       const store = await Store.findOne({ where: { id: storeId } });
       if (!store) throw new BizError(30005, '门店不存在');
       if (storeId !== mc.storeId) throw new BizError(70019, '该优惠券不适用于当前门店');
-      const headStoreId = mc.storeId;
-      if (!this.isScopeAvailable(mc.scopeType, mc.scopeStoreId, storeId, headStoreId)) {
-        throw new BizError(70019, '该优惠券不适用于当前门店');
-      }
     }
 
     const codeNo = crypto.randomBytes(16).toString('hex');
@@ -1034,47 +946,23 @@ class CouponService {
 
   // ---------- 私有方法 ----------
 
-  /** 管理类角色白名单: 商户管理员(总/子/门店) + 超管; 代理商只读不可操作 */
+  /** 门店侧写操作仅允许门店老板/门店员工 */
   private assertManageRole(user: JwtPayload) {
-    if (user.principalType === 'MERCHANT_ADMIN' || user.principalType === 'SUPER_ADMIN') return;
-    throw new BizError(10003, '无权限操作');
+    if (user.principalType === 'MERCHANT_ADMIN') return;
+    throw new BizError(10003, '仅门店账号可操作优惠券');
   }
 
-  /** 解析目标门店ID并校验数据权限 (同项目规则) */
-  private async resolveStoreId(user: JwtPayload, bodyStoreId?: number): Promise<number> {
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      if (!user.storeId) throw new BizError(10002, '缺少门店信息');
-      return user.storeId;
-    }
-    if (!bodyStoreId) throw new BizError(10002, '缺少门店ID');
-    return bodyStoreId;
+  /** 门店ID固定取Token */
+  private resolveStoreId(user: JwtPayload): number {
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可操作优惠券');
+    if (!user.storeId) throw new BizError(10002, '缺少门店信息');
+    return user.storeId;
   }
 
-  /** 列表数据权限 WHERE (同项目规则) */
+  /** 列表数据权限 WHERE */
   private async scopeWhere(user: JwtPayload): Promise<Record<string, any>> {
-    switch (user.principalType) {
-      case 'SUPER_ADMIN':
-        return {};
-      case 'SALESPERSON': {
-        const rels = await MerchantSalesperson.findAll({
-          where: { salespersonId: user.principalId, status: 1 },
-          attributes: ['storeId'],
-        });
-        return { storeId: { [Op.in]: rels.map((r) => r.storeId) } };
-      }
-      case 'MERCHANT_ADMIN': {
-        if (user.storeId > 0) {
-          const orConds: any[] = [
-            { scopeType: 2 },
-            { [Op.and]: [{ scopeType: 3 }, { scopeStoreId: user.storeId }] },
-          ];
-          return { storeId: user.storeId, [Op.or]: orConds };
-        }
-        return { storeId: user.storeId };
-      }
-      default:
-        return { storeId: 0 };
-    }
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可查询优惠券');
+    return { storeId: user.storeId };
   }
 
   /** 查询券并校验操作权限 (门店管理员仅能操作本店券) */
@@ -1082,19 +970,8 @@ class CouponService {
     const coupon = await Coupon.findByPk(couponId);
     if (!coupon || coupon.status === 3) throw new BizError(70004, '优惠券不存在或已删除');
 
-    if (user.principalType === 'MERCHANT_ADMIN') {
-      if (coupon.storeId !== user.storeId) throw new BizError(30002, '无权操作其他商户数据');
-      if (user.storeId > 0) {
-        if (!(coupon.scopeType === 3 && coupon.scopeStoreId === user.storeId)) {
-          throw new BizError(10003, '门店管理员仅可管理本店优惠券');
-        }
-      }
-    } else if (user.principalType === 'SALESPERSON') {
-      const rel = await MerchantSalesperson.findOne({
-        where: { salespersonId: user.principalId, storeId: coupon.storeId, status: 1 },
-      });
-      if (!rel) throw new BizError(10003, '无权操作该商户');
-    }
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可操作优惠券');
+    if (coupon.storeId !== user.storeId) throw new BizError(30002, '无权操作其他门店数据');
     return coupon;
   }
 
@@ -1115,26 +992,13 @@ class CouponService {
     if (mc.validEndAt.getTime() < now) throw new BizError(70005, '优惠券已过期');
   }
 
-  /** 适用范围判定: 2 仅本门店 3 指定门店 */
-  private isScopeAvailable(scopeType: number, scopeStoreId: number, verifyStoreId: number, resourceStoreId: number): boolean {
-    switch (scopeType) {
-      case 2: return verifyStoreId === resourceStoreId;
-      case 3: return verifyStoreId === scopeStoreId;
-      default: return false;
-    }
-  }
+  /** 适用范围判定已下线: 单店模型下券仅归属于创建门店 */
 
   /** 解析核销门店: 单店模型下核销门店必须是资源所属门店; 门店管理员强制本店 */
-  private async resolveVerifyStoreId(user: JwtPayload, resourceStoreId: number, storeId?: number): Promise<number> {
-    if (user.principalType === 'MERCHANT_ADMIN' && user.storeId > 0) {
-      if (user.storeId !== resourceStoreId) throw new BizError(70019, '该优惠券不适用于当前门店');
-      return user.storeId;
-    }
-    if (storeId) {
-      if (storeId !== resourceStoreId) throw new BizError(70019, '该优惠券不适用于当前门店');
-      return storeId;
-    }
-    return resourceStoreId;
+  private async resolveVerifyStoreId(user: JwtPayload, resourceStoreId: number, _storeId?: number): Promise<number> {
+    if (user.principalType !== 'MERCHANT_ADMIN') throw new BizError(10003, '仅门店账号可核销优惠券');
+    if (user.storeId !== resourceStoreId) throw new BizError(70019, '该优惠券不适用于当前门店');
+    return user.storeId;
   }
 
   /** 写用户券 (全部字段快照, 模板后续修改不影响) */
@@ -1168,8 +1032,6 @@ class CouponService {
         discountRate: coupon.discountRate,
         maxDiscount: coupon.maxDiscount,
         thresholdAmount: coupon.thresholdAmount,
-        scopeType: coupon.scopeType,
-        scopeStoreId: coupon.scopeStoreId,
         applyScope: coupon.applyScope,
         applicableProductIds: coupon.applyScope === 2 ? JSON.stringify(applicableProductIds) : null,
         validStartAt,

@@ -100,12 +100,10 @@ note: 金额单位为分; 时间入参 ISO8601 UTC+8, 出参 YYYY-MM-DD 或 YYYY
   "price": 5000,
   "validDays": 90,
   "timesCount": 10,
-  "scopeType": 2,
-  "scopeStoreId": 0,
   "stock": -1,
-  "images": [
-    { "imageUrl": "https://cdn/xxx.jpg", "isCover": 1 },
-    { "imageUrl": "https://cdn/yyy.jpg", "isCover": 0 }
+  "coverImage": "https://cdn/xxx.jpg",
+  "detailImages": [
+    "https://cdn/yyy.jpg"
   ]
 }
 ```
@@ -139,8 +137,6 @@ note: 金额单位为分; 时间入参 ISO8601 UTC+8, 出参 YYYY-MM-DD 或 YYYY
   "couponType": 1,
   "faceValue": 2000,
   "thresholdAmount": 10000,
-  "scopeType": 2,
-  "scopeStoreId": 0,
   "applyScope": 1,
   "issueType": 1,
   "totalCount": 1000,
@@ -188,7 +184,6 @@ note: 金额单位为分; 时间入参 ISO8601 UTC+8, 出参 YYYY-MM-DD 或 YYYY
 ```json
 {
   "activityName": "充50送10",
-  "scopeType": 2,
   "tiers": [{ "rechargeAmount": 5000, "giftAmount": 1000, "giftValidDays": 30 }]
 }
 ```

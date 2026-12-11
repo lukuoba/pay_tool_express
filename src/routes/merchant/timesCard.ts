@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import TimesCardController from '@/controllers/merchant/TimesCardController';
-import { adminAuth, merchantAdminAuth } from '@/middlewares/auth';
+import { merchantAdminAuth } from '@/middlewares/auth';
 import idempotency from '@/middlewares/idempotency';
 
 const router = Router();
@@ -8,10 +8,10 @@ const router = Router();
 /**
  * 门店侧次卡
  */
-// 次卡列表: 平台账号与门店管理员均可查看 (数据权限在 Service 层)
-router.get('/times-card/list', adminAuth, TimesCardController.list);
+// 全部次卡接口仅门店老板/门店员工可调用, 平台超管与代理商返回 403
+router.get('/times-card/list', merchantAdminAuth, TimesCardController.list);
 
-// 以下仅门店管理员 (STORE_OWNER / SUB_ADMIN / 门店管理员)
+// 核销、商家凭证与线下退款登记
 router.post('/times-card/verify', merchantAdminAuth, idempotency, TimesCardController.verify);
 router.post('/times-card/:cardId/verify-code', merchantAdminAuth, TimesCardController.genVerifyCode);
 router.post('/times-card/:cardId/offline-refund', merchantAdminAuth, TimesCardController.offlineRefund);
