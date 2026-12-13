@@ -18,6 +18,9 @@ import commonRouter from '@/routes/common';
 import appCouponRouter from '@/routes/app/coupon';
 import appRechargeActivityRouter from '@/routes/app/rechargeActivity';
 import appStoreRouter from '@/routes/app/store';
+import appTrackRouter from '@/routes/app/track';
+import merchantTrackRouter from '@/routes/merchant/track';
+import adminTrackRouter from '@/routes/admin/track';
 
 const router = Router();
 
@@ -26,6 +29,7 @@ const router = Router();
  */
 router.use('/admin', whiteAuthRouter);
 router.use('/admin', authRouter);
+router.use('/admin', adminTrackRouter);
 
 /**
  *  门店后台相关
@@ -38,6 +42,7 @@ router.use('/merchant', merchantRechargeActivityRouter);
 router.use('/merchant', merchantMemberRouter);
 router.use('/merchant', merchantStoreStatsRouter);
 router.use('/merchant', merchantMemberCardRouter);
+router.use('/merchant', merchantTrackRouter);
 
 /**
  *  平台与门店共用
@@ -55,5 +60,6 @@ router.use('/app', appTimesCardRouter);
 router.use('/app', appCouponRouter);
 router.use('/app', appRechargeActivityRouter);
 router.use('/app', appStoreRouter);
+router.use('/app', appTrackRouter);
 
 export default router;

@@ -2,9 +2,12 @@ import { Op, Transaction } from 'sequelize';
 import sequelize from '@/db';
 import Product from '@/models/Product';
 import ProductImage from '@/models/ProductImage';
+import TrackEvent from '@/models/TrackEvent';
 import Store from '@/models/Store';
 import MemberCardService from '@/services/MemberCardService';
 import TimesCardFlow from '@/models/TimesCardFlow';
+import MemberTimesCard from '@/models/MemberTimesCard';
+import MemberFlow from '@/models/MemberFlow';
 import { genNo } from '@/utils/genNo';
 import { parseDateTime } from '@/utils/datetime';
 import { BizError } from '@/utils/error';
@@ -259,10 +262,13 @@ class ProductService {
 
   /**
    * 项目详情 (商户侧)
+   * 新增 stats: 已购买人数 / 使用次数总和 / 余额支付订单数 / 现金购买人数 / 访问人数
    */
   public async detail(user: JwtPayload, productId: number) {
     const product = await this.getAndCheckPermission(user, productId);
-    return this.toDetail(product);
+    const detail = await this.toDetail(product);
+    const stats = await this.getProductStats(product.id, product.storeId, product.usedTimes);
+    return { ...detail, stats };
   }
 
   /**
@@ -373,8 +379,9 @@ class ProductService {
 
   /**
    * C端: 项目详情 (含封面图/详情图 + 所属门店)
+   * 带 userId 时异步记录访问埋点, 不阻塞主流程
    */
-  public async appProductDetail(productId: number) {
+  public async appProductDetail(productId: number, userId?: number | null) {
     const product = await Product.findOne({ where: { id: productId, status: { [Op.ne]: 3 } } });
     if (!product) throw new BizError(70013, '项目不存在或已删除');
 
@@ -383,6 +390,19 @@ class ProductService {
       attributes: ['id', 'storeName', 'address'],
     });
 
+    // 异步记录访问埋点 (event_type=2 商品浏览), 失败不影响主流程
+    if (userId) {
+      TrackEvent.create({
+        eventType: 2,
+        storeId: product.storeId,
+        userId,
+        anonymousId: '',
+        targetId: product.id,
+        pagePath: `/pages/product/detail`,
+        occurredAt: new Date(),
+      }).catch(() => {});
+    }
+
     return {
       ...(await this.toDetail(product)),
       store: store ? { storeId: store.id, storeName: store.storeName, address: store.address } : null,
@@ -390,6 +410,61 @@ class ProductService {
   }
 
   // ---------- 私有方法 ----------
+
+  /**
+   * 项目统计数据 (5 个指标)
+   * - 已购买人数: member_times_card 按 productId 去重 userId
+   * - 使用次数总和: product.usedTimes (已有累计字段)
+   * - 余额支付订单数: member_flow flowType=3(消费) 且 bizNo 关联次卡订单
+   * - 现金购买人数: 已购买人数 - 余额支付人数
+   * - 访问人数: product_view_log 按 productId 去重 userId
+   */
+  private async getProductStats(productId: number, storeId: number, usedTimes: number) {
+    // 已购买人数
+    const buyerRows = await MemberTimesCard.findAll({
+      where: { productId, storeId },
+      attributes: [[sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('user_id'))), 'cnt']],
+      raw: true,
+    }) as unknown as { cnt: string }[];
+    const buyerCount = Number(buyerRows[0]?.cnt || 0);
+
+    // 余额支付订单数 + 余额支付人数 (通过 member_flow 反查)
+    const balanceRows = await MemberFlow.findAll({
+      where: {
+        flowType: 3,
+        storeId,
+        bizNo: {
+          [Op.in]: sequelize.literal(`(SELECT buy_order_no FROM member_times_card WHERE product_id=${Number(productId)} AND store_id=${Number(storeId)} AND buy_order_no IS NOT NULL AND buy_order_no != '')`),
+        },
+      },
+      attributes: [
+        [sequelize.fn('COUNT', sequelize.col('id')), 'orderCnt'],
+        [sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('user_id'))), 'userCnt'],
+      ],
+      raw: true,
+    }) as unknown as { orderCnt: string; userCnt: string }[];
+    const balancePayOrderCount = Number(balanceRows[0]?.orderCnt || 0);
+    const balancePayUserCount = Number(balanceRows[0]?.userCnt || 0);
+
+    // 现金购买人数 = 已购买人数 - 余额支付人数
+    const cashPayUserCount = Math.max(0, buyerCount - balancePayUserCount);
+
+    // 访问人数 (track_event event_type=2 商品浏览, 仅统计登录用户)
+    const viewRows = await TrackEvent.findAll({
+      where: { eventType: 2, targetId: productId, userId: { [Op.gt]: 0 } },
+      attributes: [[sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('user_id'))), 'cnt']],
+      raw: true,
+    }) as unknown as { cnt: string }[];
+    const viewUserCount = Number(viewRows[0]?.cnt || 0);
+
+    return {
+      buyerCount,
+      totalUsedTimes: usedTimes,
+      balancePayOrderCount,
+      cashPayUserCount,
+      viewUserCount,
+    };
+  }
 
   /**
    * 列表数据权限 WHERE

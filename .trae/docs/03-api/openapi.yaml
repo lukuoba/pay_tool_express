@@ -17,6 +17,7 @@ tags:
   - name: 平台侧-C端用户
   - name: 平台侧-日志
   - name: 公共
+  - name: 平台侧-埋点
   - name: 门店侧-认证
   - name: 门店侧-门店
   - name: 门店侧-项目
@@ -26,7 +27,9 @@ tags:
   - name: 门店侧-现金充值
   - name: 门店侧-储值
   - name: 门店侧-会员卡
+  - name: 门店侧-埋点
   - name: C端-公共
+  - name: C端-埋点
   - name: C端-用户
   - name: C端-项目
   - name: C端-次卡
@@ -927,7 +930,9 @@ paths:
       - $ref: '#/components/parameters/ProductIdPath'
     get:
       tags: [门店侧-项目]
-      description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
+      description: |
+        仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403。
+        响应新增 `stats` 统计对象，包含：已购买人数 / 使用次数总和 / 余额支付订单数 / 现金购买人数 / 访问人数。
       summary: 项目详情
       operationId: merchantProductDetail
       responses:
@@ -937,6 +942,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: Success
+                data:
+                  productId: 8
+                  productNo: P2026121355404288
+                  storeId: 2
+                  productName: 洗头
+                  productType: 2
+                  productTypeName: 次卡项目
+                  price: 2800
+                  timesCount: 1
+                  validDays: null
+                  stock: -1
+                  soldCount: 0
+                  usedTimes: 0
+                  purchaseLimit: 0
+                  sort: 0
+                  status: 1
+                  statusName: 上架
+                  description: ''
+                  startAt: '2026-12-13 00:00:00'
+                  endAt: null
+                  coverImage: 'https://cdn.example.com/cover.jpg'
+                  detailImages: []
+                  createdAt: '2026-12-13 16:11:01'
+                  stats:
+                    buyerCount: 128
+                    totalUsedTimes: 642
+                    balancePayOrderCount: 96
+                    cashPayUserCount: 32
+                    viewUserCount: 1286
     put:
       tags: [门店侧-项目]
       description: 仅门店老板/门店员工可调用；平台超级管理员与代理商新增、删除、查询、修改均返回 403
@@ -2269,6 +2306,181 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
+
+  /app/track/events:
+    post:
+      tags: [C端-埋点]
+      summary: 批量上报行为事件
+      description: |
+        登录用户按 user_id 落库；游客按 anonymousId 落库，未登录且未传 anonymousId 时整批丢弃（accepted=0，不报错）。
+        单次最多 20 条，eventType 取值 1~10，extra 序列化后不超过 2048 字节。
+      operationId: appTrackReport
+      security:
+        - {}
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                anonymousId:
+                  type: string
+                  maxLength: 64
+                  description: 游客标识，游客必传；登录用户可不传
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [eventType]
+                    properties:
+                      eventType:
+                        type: integer
+                        description: 1页面浏览 2商品浏览 3门店浏览 4次卡浏览 5优惠券浏览 6充值活动浏览 7领券 8购买 9核销 10分享
+                      storeId: { type: integer, description: 归属门店ID, 未知传0 }
+                      targetId: { type: integer, description: 目标对象ID(商品/券/次卡等) }
+                      pagePath: { type: string, maxLength: 128 }
+                      source: { type: string, maxLength: 32, description: 来源渠道 }
+                      deviceType: { type: integer, enum: [0, 1, 2, 3, 4], description: 0未知 1iOS 2Android 3H5 4小程序 }
+                      occurredAt: { type: string, description: '事件发生时间 ISO 8601 (UTC+8)' }
+                      extra: { type: object, description: 扩展参数, 序列化后≤2048字节 }
+            example:
+              anonymousId: a3f1c9e2-7b64-4c1d-9f2a-3d5e8b7c1a20
+              events:
+                - eventType: 2
+                  storeId: 2
+                  targetId: 8
+                  pagePath: /pages/product/detail
+                  source: home
+                  deviceType: 4
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                message: 上报成功
+                data:
+                  accepted: 1
+                  ignored: 0
+
+  /merchant/track/stats:
+    get:
+      tags: [门店侧-埋点]
+      summary: 门店行为统计（PV/UV/事件分布）
+      description: 仅门店老板/门店员工可调用，门店固定取 Token；平台账号与 C 端返回 403
+      operationId: merchantTrackStats
+      parameters:
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+          description: 开始日期，默认 6 天前
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+          description: 结束日期，默认今天；跨度最大 90 天
+        - name: eventType
+          in: query
+          schema: { type: integer }
+          description: 只统计指定事件类型，不传=全部
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                data:
+                  storeId: 2
+                  startDate: '2026-12-07'
+                  endDate: '2026-12-13'
+                  pv: 1532
+                  uv: 486
+                  eventStats:
+                    - { eventType: 1, eventTypeName: 页面浏览, pv: 820, uv: 412 }
+                    - { eventType: 2, eventTypeName: 商品浏览, pv: 642, uv: 356 }
+
+  /merchant/track/trend:
+    get:
+      tags: [门店侧-埋点]
+      summary: 门店行为按日趋势
+      description: 仅门店老板/门店员工可调用，门店固定取 Token；无数据的日期补 0
+      operationId: merchantTrackTrend
+      parameters:
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+        - name: eventType
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                data:
+                  storeId: 2
+                  startDate: '2026-12-07'
+                  endDate: '2026-12-13'
+                  list:
+                    - { date: '2026-12-07', pv: 210, uv: 96 }
+
+  /admin/track/overview:
+    get:
+      tags: [平台侧-埋点]
+      summary: 平台行为总览
+      description: 仅超级管理员/代理商可调用；门店账号与 C 端返回 403 无权访问平台后台
+      operationId: adminTrackOverview
+      parameters:
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+        - name: storeId
+          in: query
+          schema: { type: integer }
+          description: 只统计指定门店；不传=全部门店
+        - name: eventType
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+              example:
+                code: 200
+                data:
+                  storeId: 0
+                  startDate: '2026-12-07'
+                  endDate: '2026-12-13'
+                  pv: 18532
+                  uv: 6420
+                  storeCount: 12
+                  eventStats:
+                    - { eventType: 1, eventTypeName: 页面浏览, pv: 9820, uv: 4120 }
+                  topStores:
+                    - { storeId: 2, storeName: 陶之遥遥, pv: 1532, uv: 486 }
 
 components:
   securitySchemes:

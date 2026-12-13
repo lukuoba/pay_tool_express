@@ -31,6 +31,7 @@ import MemberAccount from './MemberAccount';
 import MemberBalanceBucket from './MemberBalanceBucket';
 import MemberFlow from './MemberFlow';
 import RechargeRecord from './RechargeRecord';
+import TrackEvent from './TrackEvent';
 
 const models = {
   Carousel,
@@ -66,6 +67,7 @@ const models = {
   MemberBalanceBucket,
   MemberFlow,
   RechargeRecord,
+  TrackEvent,
 };
 
 export {
@@ -102,5 +104,6 @@ export {
   MemberBalanceBucket,
   MemberFlow,
   RechargeRecord,
+  TrackEvent,
 };
 export default models;

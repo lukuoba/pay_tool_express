@@ -6,9 +6,13 @@ import router from '@/routes';
 import { errorHandler } from '@/middlewares/errorHandler';
 import { startLogCleanupJob } from '@/jobs/logCleanup';
 import { startStoreStatusJob } from '@/jobs/storeStatusJob';
+import { parseQuery } from '@/utils/query';
 
 const app = express();
 const port = process.env.PORT || 3000;
+
+// 统一 Query 解析: 剔除前端序列化产生的字面量 undefined / null
+app.set('query parser', parseQuery);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true })); // Support form-data/urlencoded
