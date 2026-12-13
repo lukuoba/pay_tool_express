@@ -2,7 +2,6 @@ import { Router } from 'express';
 import CarouselController from '@/controllers/admin/CarouselController';
 import LogController from '@/controllers/admin/LogController';
 import { adminAuth, authenticate, requireRole, superAdminAuth } from '@/middlewares/auth';
-import CommonController from '@/controllers/admin/CommonController';
 import UserController from '@/controllers/admin/UserController';
 import AuthController from '@/controllers/admin/AuthController';
 import MerchantController from '@/controllers/admin/MerchantController';
@@ -14,8 +13,8 @@ const router = Router();
 /**
  *  认证相关
  */
-router.post('/logout', authenticate, AuthController.logout);
-router.post('/change-password', authenticate, AuthController.changePassword);
+router.post('/logout', authenticate, requireRole('SUPER_ADMIN', 'SALESPERSON'), AuthController.logout);
+router.post('/change-password', authenticate, requireRole('SUPER_ADMIN', 'SALESPERSON'), AuthController.changePassword);
 
 /**
  *  平台账号管理 (仅超级管理员)
@@ -33,7 +32,7 @@ router.post('/users/:userId/reset-password', authenticate, superAdminAuth, SysUs
  */
 router.post('/merchant/open-store/sms-code', adminAuth, MerchantController.sendOpenStoreSmsCode);
 router.post('/merchant/open-store', adminAuth, MerchantController.openStore);
-router.get('/merchant/list', adminAuth, MerchantController.getMerchantList);
+router.get('/merchant/list', authenticate, requireRole('SUPER_ADMIN', 'SALESPERSON'), MerchantController.getMerchantList);
 router.put('/store/:storeId', authenticate, superAdminAuth, MerchantController.updateStore);
 router.post('/store/:storeId/pay', authenticate, superAdminAuth, MerchantController.payStoreFee);
 router.put('/store/:storeId/status', authenticate, superAdminAuth, MerchantController.updateStoreStatus);
@@ -69,11 +68,4 @@ router.put('/user/:id/status', authenticate, superAdminAuth, UserController.upda
  */
 router.get('/logs', authenticate, superAdminAuth, LogController.getLogList);
 router.delete('/logs', authenticate, superAdminAuth, LogController.deleteLog); // 批量删除
-/**
- *  公共相关
- * 上传文件到OSS签名
- */
-router.get('/common/oss-config', adminAuth, CommonController.getOssConfig);
-router.get('/common/presigned-url', adminAuth, CommonController.getPresignedUrl);
-
 export default router;

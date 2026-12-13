@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import RechargeActivityController from '@/controllers/merchant/RechargeActivityController';
 import { merchantAdminAuth } from '@/middlewares/auth';
+import MemberBalanceController from '@/controllers/merchant/MemberBalanceController';
+import idempotency from '@/middlewares/idempotency';
 
 const router = Router();
 
@@ -14,5 +16,9 @@ router.post('/recharge-activity/:activityId/toggle-status', merchantAdminAuth, R
 router.delete('/recharge-activity/:activityId', merchantAdminAuth, RechargeActivityController.remove);
 router.get('/recharge-activity/list', merchantAdminAuth, RechargeActivityController.list);
 router.get('/recharge-activity/:activityId', merchantAdminAuth, RechargeActivityController.detail);
+
+/** 现金充值录单与余额消费: 仅门店账号, 幂等键防止重复入账/扣款 */
+router.post('/recharge-record', merchantAdminAuth, idempotency, MemberBalanceController.recharge);
+router.post('/balance/consume', merchantAdminAuth, idempotency, MemberBalanceController.consume);
 
 export default router;

@@ -32,6 +32,11 @@ class MerchantStoreStatsController {
     const data = await StoreStatsService.memberStats(req.user!, storeId, range);
     return response.success(res, data);
   };
+  /** 门店资金统计 GET /merchant/store/finance-stats */
+  financeStats = async (req: AuthRequest, res: Response) => {
+    const data = await StoreStatsService.financeStats(req.user!);
+    return response.success(res, data);
+  };
 }
 
 export default new MerchantStoreStatsController();

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import MerchantStoreStatsController from '@/controllers/merchant/MerchantStoreStatsController';
-import { adminAuth } from '@/middlewares/auth';
+import { merchantAdminAuth } from '@/middlewares/auth';
 
 const router = Router();
 
@@ -10,6 +10,9 @@ const router = Router();
  * GET /merchant/store/stats                    门店账号不传 storeId → 回退本门店; 平台账号不传 → 全部门店
  * GET /merchant/store/stats?storeId=23&range=last7   指定门店 + 时间范围
  */
-router.get('/store/stats', adminAuth, MerchantStoreStatsController.storeStats);
+router.get('/store/stats', merchantAdminAuth, MerchantStoreStatsController.storeStats);
+
+/** 门店资金统计: 仅门店老板/门店员工, 门店固定取Token */
+router.get('/store/finance-stats', merchantAdminAuth, MerchantStoreStatsController.financeStats);
 
 export default router;

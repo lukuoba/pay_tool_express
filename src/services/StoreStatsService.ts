@@ -182,6 +182,59 @@ class StoreStatsService {
       compareEndAt: endStr,
     };
   }
+  /** 门店资金统计: 当前有效储值、累计充值/赠送/消费、今日充值/消费 */
+  public async financeStats(user: JwtPayload) {
+    if (user.principalType !== 'MERCHANT_ADMIN' || !user.storeId) {
+      throw new BizError(10003, '仅门店账号可查看本门店资金统计');
+    }
+    const storeId = user.storeId;
+    const store = await Store.findByPk(storeId, { attributes: ['id', 'storeName'] });
+    if (!store) throw new BizError(30005, '门店不存在');
+
+    const now = new Date();
+    const { year, month, day } = this.cstParts(now);
+    const todayStart = makeCstDate(year, month, day);
+    const tomorrowStart = new Date(todayStart.getTime() + 86400000);
+
+    const [storedRows, rechargeRows, consumeRows] = await Promise.all([
+      sequelize.query<any>(
+        `SELECT COALESCE(SUM(remain_amount), 0) AS storedAmount
+         FROM member_balance_bucket
+         WHERE store_id = ? AND status = 1 AND remain_amount > 0
+           AND (expire_at IS NULL OR expire_at > ?)`,
+        { replacements: [storeId, now], type: QueryTypes.SELECT }
+      ),
+      sequelize.query<any>(
+        `SELECT COALESCE(SUM(cash_amount), 0) AS rechargeAmount,
+                COALESCE(SUM(gift_amount), 0) AS giftAmount,
+                COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN cash_amount ELSE 0 END), 0) AS todayRechargeAmount
+         FROM recharge_record
+         WHERE store_id = ? AND status = 1`,
+        { replacements: [todayStart, tomorrowStart, storeId], type: QueryTypes.SELECT }
+      ),
+      sequelize.query<any>(
+        `SELECT COALESCE(SUM(-change_amount), 0) AS consumeAmount,
+                COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN -change_amount ELSE 0 END), 0) AS todayConsumeAmount
+         FROM member_flow
+         WHERE store_id = ? AND flow_type = 3`,
+        { replacements: [todayStart, tomorrowStart, storeId], type: QueryTypes.SELECT }
+      ),
+    ]);
+
+    return {
+      storeId,
+      storeName: store.storeName,
+      amountUnit: 'fen',
+      currency: 'CNY',
+      storedAmount: Number(storedRows[0]?.storedAmount || 0),
+      rechargeAmount: Number(rechargeRows[0]?.rechargeAmount || 0),
+      giftAmount: Number(rechargeRows[0]?.giftAmount || 0),
+      consumeAmount: Number(consumeRows[0]?.consumeAmount || 0),
+      todayRechargeAmount: Number(rechargeRows[0]?.todayRechargeAmount || 0),
+      todayConsumeAmount: Number(consumeRows[0]?.todayConsumeAmount || 0),
+      statsAt: formatDateTime(now),
+    };
+  }
 }
 
 export default new StoreStatsService();

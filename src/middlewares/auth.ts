@@ -122,8 +122,9 @@ export const requireRole = (...roles: PrincipalType[]) => {
 };
 
 /**
- * 商户后台鉴权 (平台账号 + 商户管理员)
- * 允许: SUPER_ADMIN / SALESPERSON / MERCHANT_ADMIN
+ * 平台后台鉴权
+ * 仅允许: SUPER_ADMIN / SALESPERSON
+ * 门店账号(MERCHANT_ADMIN)与 C 端用户一律拒绝, 平台侧与门店侧接口严格隔离
  */
 export const adminAuth = async (
   req: AuthRequest,
@@ -133,8 +134,8 @@ export const adminAuth = async (
   await authenticate(req, res, (err?: any) => {
     if (err) return next(err);
     const pt = req.user?.principalType;
-    if (pt !== 'SUPER_ADMIN' && pt !== 'SALESPERSON' && pt !== 'MERCHANT_ADMIN') {
-      return response.forbidden(res, '无权访问管理后台');
+    if (pt !== 'SUPER_ADMIN' && pt !== 'SALESPERSON') {
+      return response.forbidden(res, '无权访问平台后台');
     }
     next();
   });
@@ -171,6 +172,25 @@ export const merchantAdminAuth = async (
     if (err) return next(err);
     if (req.user?.principalType !== 'MERCHANT_ADMIN') {
       return response.forbidden(res, '无权访问门店后台');
+    }
+    next();
+  });
+};
+
+/**
+ * 平台与门店共用 (OSS 上传等公共能力)
+ * 允许: SUPER_ADMIN / SALESPERSON / MERCHANT_ADMIN
+ */
+export const sharedAuth = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  await authenticate(req, res, (err?: any) => {
+    if (err) return next(err);
+    const pt = req.user?.principalType;
+    if (pt !== 'SUPER_ADMIN' && pt !== 'SALESPERSON' && pt !== 'MERCHANT_ADMIN') {
+      return response.forbidden(res, '无权访问公共接口');
     }
     next();
   });

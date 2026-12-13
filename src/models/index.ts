@@ -27,6 +27,10 @@ import RechargeGiftIssueRecord from './RechargeGiftIssueRecord';
 import MerchantMember from './MerchantMember';
 import MerchantMemberCard from './MerchantMemberCard';
 import TalkScript from './TalkScript';
+import MemberAccount from './MemberAccount';
+import MemberBalanceBucket from './MemberBalanceBucket';
+import MemberFlow from './MemberFlow';
+import RechargeRecord from './RechargeRecord';
 
 const models = {
   Carousel,
@@ -58,6 +62,10 @@ const models = {
   MerchantMember,
   MerchantMemberCard,
   TalkScript,
+  MemberAccount,
+  MemberBalanceBucket,
+  MemberFlow,
+  RechargeRecord,
 };
 
 export {
@@ -90,5 +98,9 @@ export {
   MerchantMember,
   MerchantMemberCard,
   TalkScript,
+  MemberAccount,
+  MemberBalanceBucket,
+  MemberFlow,
+  RechargeRecord,
 };
 export default models;

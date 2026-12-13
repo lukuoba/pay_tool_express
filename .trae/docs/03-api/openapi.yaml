@@ -16,7 +16,7 @@ tags:
   - name: 平台侧-轮播图
   - name: 平台侧-C端用户
   - name: 平台侧-日志
-  - name: 平台侧-公共
+  - name: 公共
   - name: 门店侧-认证
   - name: 门店侧-门店
   - name: 门店侧-项目
@@ -697,11 +697,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
 
-  /admin/common/oss-config:
+  /common/oss-config:
     get:
-      tags: [平台侧-公共]
+      tags: [公共]
       summary: 获取 OSS 公共配置
-      operationId: adminOssConfig
+      description: 平台管理员/运营商与门店管理员/门店员工均可调用，不区分平台侧与门店侧
+      operationId: commonOssConfig
       responses:
         '200':
           description: 成功
@@ -710,11 +711,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
 
-  /admin/common/presigned-url:
+  /common/presigned-url:
     get:
-      tags: [平台侧-公共]
+      tags: [公共]
       summary: 生成 OSS 预签名上传 URL
-      operationId: adminPresignedUrl
+      description: 平台管理员/运营商与门店管理员/门店员工均可调用，不区分平台侧与门店侧
+      operationId: commonPresignedUrl
       parameters:
         - name: filename
           in: query
@@ -1590,6 +1592,96 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse'
+
+  /merchant/recharge-record:
+    post:
+      tags: [门店侧-储值]
+      summary: 现金充值录单
+      description: 仅门店老板/门店员工；门店取Token中storeId；在同一事务写入充值记录、账户、余额桶、流水并发放活动赠品
+      operationId: merchantRechargeRecordCreate
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, description: 幂等键，建议必填 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, cashAmount]
+              properties:
+                userId: { type: integer, format: int64, description: 已绑定本门店的会员ID }
+                cashAmount: { type: integer, minimum: 1, description: 实收现金，单位分 }
+                activityId: { type: integer, format: int64, description: 活动ID，与tierId同时传 }
+                tierId: { type: integer, format: int64, description: 活动档位ID，与activityId同时传 }
+                remark: { type: string, maxLength: 255, description: 备注 }
+      responses:
+        '200':
+          description: 充值成功，返回记录、余额桶和赠品发放结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponse' }
+
+  /merchant/balance/consume:
+    post:
+      tags: [门店侧-储值]
+      summary: 余额消费扣款
+      description: 仅门店老板/门店员工；按有有效期优先、早到期优先、赠送优先顺序扣减；同门店同bizNo幂等
+      operationId: merchantBalanceConsume
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, description: 幂等键，建议必填 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, amount]
+              properties:
+                userId: { type: integer, format: int64, description: 本门店会员ID }
+                amount: { type: integer, minimum: 1, description: 消费金额，单位分 }
+                bizNo: { type: string, maxLength: 32, description: 外部业务单号，同单号不重复扣款 }
+                remark: { type: string, maxLength: 255, description: 消费说明 }
+      responses:
+        '200':
+          description: 消费成功或余额不足等业务错误
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponse' }
+
+  /merchant/store/finance-stats:
+    get:
+      tags: [门店侧-储值]
+      summary: 门店六项资金统计
+      description: 仅门店老板/门店员工；累计充值、赠送、消费与当前储值，以及UTC+8今日充值、消费；金额均为分
+      operationId: merchantStoreFinanceStats
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: integer }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      storeId: { type: integer, format: int64 }
+                      storeName: { type: string }
+                      amountUnit: { type: string, enum: [fen] }
+                      currency: { type: string, enum: [CNY] }
+                      storedAmount: { type: integer, format: int64, description: 当前有效储值余额 }
+                      rechargeAmount: { type: integer, format: int64, description: 累计已确认充值本金 }
+                      giftAmount: { type: integer, format: int64, description: 累计已确认赠送金额 }
+                      consumeAmount: { type: integer, format: int64, description: 累计实际余额消费 }
+                      todayRechargeAmount: { type: integer, format: int64, description: 今日充值本金 }
+                      todayConsumeAmount: { type: integer, format: int64, description: 今日余额消费 }
+                      statsAt: { type: string, description: YYYY-MM-DD HH:mm:ss }
 
   /merchant/member/{userId}/balance:
     get:

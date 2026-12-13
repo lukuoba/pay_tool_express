@@ -14,6 +14,7 @@ import merchantRechargeActivityRouter from '@/routes/merchant/rechargeActivity';
 import merchantMemberRouter from '@/routes/merchant/member';
 import merchantStoreStatsRouter from '@/routes/merchant/storeStats';
 import merchantMemberCardRouter from '@/routes/merchant/memberCard';
+import commonRouter from '@/routes/common';
 import appCouponRouter from '@/routes/app/coupon';
 import appRechargeActivityRouter from '@/routes/app/rechargeActivity';
 import appStoreRouter from '@/routes/app/store';
@@ -37,6 +38,11 @@ router.use('/merchant', merchantRechargeActivityRouter);
 router.use('/merchant', merchantMemberRouter);
 router.use('/merchant', merchantStoreStatsRouter);
 router.use('/merchant', merchantMemberCardRouter);
+
+/**
+ *  平台与门店共用
+ */
+router.use('/common', commonRouter);
 
 /**
  *  C端相关

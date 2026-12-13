@@ -944,6 +944,32 @@ class CouponService {
     };
   }
 
+  /** 充值事务内发放赠券, 调用方负责记录发放结果 */
+  public async issueForRecharge(couponId: number, userId: number, quantity: number, t: Transaction) {
+    const coupon = await Coupon.findByPk(couponId, { transaction: t });
+    if (!coupon || coupon.status !== 1) throw new BizError(70004, '优惠券不存在或已停用');
+    if (coupon.perUserLimit > 0) {
+      const received = await MemberCoupon.count({ where: { couponId, userId }, transaction: t });
+      if (received + quantity > coupon.perUserLimit) throw new BizError(70016, '赠券将超过每人限领张数');
+    }
+    const [affected] = await Coupon.update(
+      { receivedCount: sequelize.literal(`received_count + ${quantity}`), version: sequelize.literal('version + 1') } as any,
+      {
+        where: {
+          id: couponId,
+          status: 1,
+          [Op.or]: [{ totalCount: -1 }, sequelize.literal(`received_count + ${quantity} <= total_count`)],
+        },
+        transaction: t,
+      }
+    );
+    if (!affected) throw new BizError(70017, '优惠券剩余数量不足');
+    const productIds = await this.getCouponProductIds(couponId);
+    for (let i = 0; i < quantity; i++) {
+      await this.createUserCoupon(coupon, userId, 3, productIds, t);
+    }
+  }
+
   // ---------- 私有方法 ----------
 
   /** 门店侧写操作仅允许门店老板/门店员工 */

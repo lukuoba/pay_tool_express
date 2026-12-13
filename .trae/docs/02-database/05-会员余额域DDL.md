@@ -11,7 +11,7 @@ note: 平台不接触资金; 门店收现金后由店员录单入账; 余额不�
 > 会员储值来源于**门店线下收取现金**，由店员在系统录入「现金充值记录」，系统据此增加会员余额。
 > 余额是**门店对会员的负债**，只能在适用门店消费抵扣，不可提现。
 >
-> ⚠️ `member_account` / `member_balance_bucket` / `member_flow` / `recharge_record` 为储值域规划表，**当前尚未建表**（见 `06-dev/04-遗留与待补缺清单.md` P0-1）；本文档为设计 DDL。`recharge_activity` 系列表已落地。
+> `member_account` / `member_balance_bucket` / `member_flow` / `recharge_record` 为储值域核心表。所有余额仅归属单一门店，不再设置适用范围字段。
 
 ## 设计原则
 
@@ -20,21 +20,14 @@ note: 平台不接触资金; 门店收现金后由店员录单入账; 余额不�
 | 账户聚合 | 按 `(store_id, user_id)` 聚合为一个储值账户，作为所有余额写操作的锁锚点 |
 | 桶即账 | 每次现金充值生成 1~2 个桶（本金桶 + 赠送桶），桶是记账、扣减、过期的最小单位 |
 | 无冻结 | 没有在线支付，不存在「先冻结后确认」，消费时直接扣减桶 |
-| 范围快照 | 桶的 `scope_type` / `scope_store_id` 在录单时从活动固化，后续活动改范围不影响已发余额 |
+| 单店归属 | 账户与余额桶均按 `store_id` 归属，只能在本门店使用 |
 | 本金赠送分桶 | 赠送桶可单独设有效期；抵扣顺序「有有效期优先 → 早过期优先 → 赠送先于本金」 |
 | 流水只追加 | `member_flow` 只 INSERT 不 UPDATE，作为审计依据 |
 | 撤销留痕 | 撤销充值不改历史流水，追加 `flow_type=7` 负数流水并回滚剩余权益 |
 
-## 适用范围枚举 scope_type（与项目/优惠券域统一）
+## 单店归属
 
-| 值 | 含义 | 可用门店 |
-|---|---|---|
-| 2 | 仅本门店（**默认值**） | 本门店 |
-| 3 | 指定门店 | 仅 `scope_store_id` 指向的门店 |
-
-> 旧值 `1`（ALL_STORE）已废除，后端静默归一化为 `2`。
-
-> 余额能否在**消费门店**使用，取决于桶的 scope 是否覆盖该门店，与充值门店无关。
+账户、余额桶和流水均以 `store_id` 为数据归属，余额只能在归属门店消费；不设置 `scope_type` / `scope_store_id`。
 
 ---
 
@@ -92,8 +85,6 @@ CREATE TABLE member_balance_bucket (
   recharge_record_id BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '来源现金充值记录ID, 0=调账/补偿',
   activity_id        BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '来源充值活动ID, 0=无活动',
   bucket_type        TINYINT NOT NULL COMMENT '桶类型:1本金 2赠送',
-  scope_type         TINYINT NOT NULL DEFAULT 2 COMMENT '适用范围:2仅本门店(默认) 3指定门店(录单时快照)',
-  scope_store_id     BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'scope_type=3时的门店ID',
   total_amount       BIGINT NOT NULL COMMENT '桶总金额(单位:分)',
   used_amount        BIGINT NOT NULL DEFAULT 0 COMMENT '已消费金额(单位:分)',
   remain_amount      BIGINT NOT NULL COMMENT '剩余可用 = total_amount - used_amount',
@@ -104,7 +95,6 @@ CREATE TABLE member_balance_bucket (
   updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_bucket_no (bucket_no),
   KEY idx_user_store (store_id, user_id, status),
-  KEY idx_user_scope (user_id, scope_type, scope_store_id),
   KEY idx_record (recharge_record_id),
   KEY idx_store (store_id),
   KEY idx_expire (status, expire_at)
@@ -120,7 +110,6 @@ CREATE TABLE member_balance_bucket (
 | recharge_record_id | BIGINT UNSIGNED | 来源现金充值记录，0 表示调账/补偿 |
 | activity_id | BIGINT UNSIGNED | 来源活动，0 表示无活动充值 |
 | bucket_type | TINYINT | 1=本金（会员现金）2=赠送（活动赠送） |
-| scope_type / scope_store_id | | 适用范围快照 |
 | total_amount | BIGINT | 桶总额 |
 | used_amount | BIGINT | 已消费金额 |
 | remain_amount | BIGINT | 剩余可用 |
@@ -132,28 +121,25 @@ CREATE TABLE member_balance_bucket (
 | 规则 | 说明 |
 |---|---|
 | 一次充值两桶 | 有赠送金额时生成两条桶：本金桶 + 赠送桶；无赠送时只生成本金桶 |
-| scope 固化 | 录单时从活动快照写入，活动后续修改不影响已发余额 |
-| 负债归属 | `store_id` 记录「哪家门店收了现金」，消费可用范围由 scope 决定 |
+| 单店使用 | 余额桶只能由 `store_id` 归属门店消费 |
+| 负债与使用归属 | `store_id` 同时表示收款门店与唯一可用门店 |
 | 过期处理 | 每日 01:00 将 `status=1 AND expire_at < NOW()` 的桶置 2，`remain_amount=0`，写 `flow_type=6` 负流水 |
 | 作废 | 撤销充值时，桶置 4，剩余金额回滚，写 `flow_type=7` 负流水 |
 | remain 不可负 | 所有扣减使用条件 UPDATE，保证 `remain_amount >= 扣减量` |
 
-### 可用范围判定（消费时）
+### 单店可用性判定（消费时）
 ```js
-function isBucketUsable(bucket, consumeStore) {
-  if (bucket.status !== 1) return false;
-  if (bucket.remain_amount <= 0) return false;
-  switch (bucket.scope_type) {
-    case 2: return consumeStore.id === bucket.store_id;      // 仅本门店
-    case 3: return bucket.scope_store_id === consumeStore.id; // 仅指定门店
-    default: return false;
-  }
+function isBucketUsable(bucket, consumeStoreId) {
+  return bucket.store_id === consumeStoreId
+    && bucket.status === 1
+    && bucket.remain_amount > 0
+    && (!bucket.expire_at || bucket.expire_at > new Date());
 }
 ```
 
 ### 抵扣顺序（消费扣减时选桶）
 ```
-1. 过滤: store_id=? AND user_id=? AND status=1 AND remain_amount>0 AND scope 覆盖消费门店
+1. 过滤: store_id=? AND user_id=? AND status=1 AND remain_amount>0 AND 未过期
 2. 排序: expire_at IS NULL ASC(有有效期优先), expire_at ASC(早过期优先), bucket_type DESC(赠送优先于本金)
 3. 依次扣减, 直到凑够消费金额; 不足则返回 70028 余额不足
 ```

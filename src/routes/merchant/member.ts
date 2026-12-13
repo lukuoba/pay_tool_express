@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { adminAuth } from '@/middlewares/auth';
+import { merchantAdminAuth } from '@/middlewares/auth';
 import MerchantMemberController from '@/controllers/merchant/MerchantMemberController';
 
 const router = Router();
 
-router.get('/member/list', adminAuth, MerchantMemberController.list);
-router.get('/member/:memberId', adminAuth, MerchantMemberController.detail);
+router.get('/member/list', merchantAdminAuth, MerchantMemberController.list);
+router.get('/member/:memberId', merchantAdminAuth, MerchantMemberController.detail);
 
 export default router;
