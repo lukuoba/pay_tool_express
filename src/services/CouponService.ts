@@ -64,7 +64,8 @@ class CouponService {
     const discountRate = Number(body.discountRate) || 10000;
     const maxDiscount = Number(body.maxDiscount) || 0;
     const thresholdAmount = Number(body.thresholdAmount) || 0;
-    const applyScope = body.applyScope ?? 1;
+    // form-urlencoded 提交时 qs 解析结果为字符串，归一化为数字再做严格比较
+    const applyScope = Number(body.applyScope ?? 1);
 
     // 类型必填校验
     if (couponType === 1 && faceValue <= 0) throw new BizError(10002, '满减券面额必须大于0');
@@ -107,11 +108,12 @@ class CouponService {
       if (!validDays || validDays <= 0) throw new BizError(10002, '领取后有效天数必须大于0');
     }
 
-    const issueType = body.issueType ?? 1;
+    // form-urlencoded 提交时 qs 解析结果为字符串，统一归一化为数字再比较
+    const issueType = Number(body.issueType ?? 1);
     if (![1, 2].includes(issueType)) throw new BizError(10002, '发放方式不合法');
-    const totalCount = body.totalCount ?? -1;
+    const totalCount = Number(body.totalCount ?? -1);
     if (totalCount < -1 || totalCount === 0) throw new BizError(10002, '发行总量不合法');
-    const perUserLimit = body.perUserLimit ?? 1;
+    const perUserLimit = Number(body.perUserLimit ?? 1);
     if (perUserLimit < 0) throw new BizError(10002, '每人限领不合法');
 
     return sequelize.transaction(async (t) => {
